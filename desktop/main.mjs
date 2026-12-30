@@ -98,7 +98,7 @@ async function begin() {
   const options = { brainOptions: { control, self }, onCheck: async () => ({ results: await selfCheck() }), onConfig: (c) => applyConfig(c), onQuit: () => app.quit() };
   web = createServer(options);
   try { ({ url } = await web.start()); } catch (e) { if (e.code !== 'EADDRINUSE') throw e; web.brain.shutdown(); web = createServer({ ...options, port: 0 }); ({ url } = await web.start()); }
-  const origin = new URL(url).origin;
+  const origin = new URL(url).origin; sayVoice();
   // Only our own page may use the microphone, and no page may open other sites in the app.
   session.defaultSession.setPermissionRequestHandler((wc, what, done, d) => done((what === 'media' || (what === 'display-capture' && owns(wc))) && new URL(d.requestingUrl || wc.getURL()).origin === origin));
   session.defaultSession.setPermissionCheckHandler((wc, what, from) => (what === 'media' || (what === 'display-capture' && owns(wc))) && from.replace(/\/$/, '') === origin);
@@ -119,6 +119,9 @@ async function begin() {
 }
 
 // Speech engine
+// The backup voice is a woman's or a man's too, like the one you chose.
+let sayNames = null; function sayVoice() { if (!sayNames) { sayNames = []; if (mac) execFile('/usr/bin/say', ['-v', '?'], { timeout: 8000 }, (e, out) => { if (!e) sayNames = String(out).split('\n').filter((l) => /\ben_(US|GB)\b/.test(l)).map((l) => l.split(/\s{2,}|\s+en_/)[0].trim()); }); }
+  const v = (['michael', 'fenrir', 'puck'].includes(web.brain.config.voice.speaker) ? ['Alex', 'Evan', 'Nathan', 'Tom', 'Daniel', 'Reed (English (US))'] : ['Ava', 'Allison', 'Samantha', 'Susan', 'Kate', 'Flo (English (US))']).find((n) => sayNames.includes(n)); return v ? ['-v', v] : []; }
 function speechState() { const c = web.brain.config.voice; return { wake: c.wake, onlyMe: c.onlyMe, me: voiceProfile(), own: readJson(file('wake-own.json'), []), line: readJson(file('wake-line.json'), 0), speaker: c.speaker, speed: c.speed, quick: c.fast === false ? '' : quickAt(modelsAt()) }; }
 // Your voice profile. One from before the new training is not used any more.
 function voiceProfile() { const m = readJson(file('voice-id.json'), null); return m?.v === 2 ? m : null; }
@@ -154,7 +157,7 @@ function startSpeech() {
     if (m.t === 'me') writeJson(file('voice-id.json'), m.me);
     if (m.t === 'missed') log('not the wake phrase', m.text, m.score === undefined ? '' : m.score.toFixed(2));
     if (m.t === 'pulse') log('heard', `${m.n} sounds, loudest ${m.loud.toFixed(3)}${m.best === undefined ? '' : `, closest to the wake phrase ${m.best.toFixed(2)}`}`);
-    if (m.t === 'woke') log('woke', m.score.toFixed(2)); if (m.t === 'note') { log('speech', m.text); if (mac && /slow|no sound/.test(m.text)) execFile('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level', 'vm.swapusage'], (e, out) => { if (!e) log('memory', `pressure ${String(out).trim().replace(/\s+/g, ' ')}`); }); if (/^voice failed: no sound/.test(m.text) && Date.now() - unstuck > 600000) { unstuck = Date.now(); log('speech', 'restarting it, because the voice is stuck'); speech?.kill(); } }
+    if (m.t === 'woke') log('woke', `${m.score.toFixed(2)}${m.voice === undefined ? '' : `, your voice ${m.voice.toFixed(2)}`}`); if (m.t === 'note') { log('speech', m.text); if (mac && /slow|no sound/.test(m.text)) execFile('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level', 'vm.swapusage'], (e, out) => { if (!e) log('memory', `pressure ${String(out).trim().replace(/\s+/g, ' ')}`); }); if (/^voice failed: no sound/.test(m.text) && Date.now() - unstuck > 600000) { unstuck = Date.now(); log('speech', 'restarting it, because the voice is stuck'); speech?.kill(); } }
     if (m.t === 'stranger') log('ignored another voice', `${m.score.toFixed(2)}${m.line ? `, needs ${m.line}` : ''}${m.secs ? `, ${m.secs.toFixed(1)} s` : ''}${m.what === 'call' ? ', wake phrase' : ''}`);
   });
   speech.on('exit', (code) => { if (quitting) return; log('speech stopped', code); crashes = [...crashes.filter((t) => Date.now() - t < 300000), Date.now()];
@@ -198,7 +201,7 @@ ipcMain.on('orb', (e, name, value) => {
   else if (name === 'card') { card = !!value; if (card) orbMouse = true; else orbMouse = false; passMouse(); escape(); }
   else if (name === 'aloud') {
     const { id, text } = value || {}, f = path.join(os.tmpdir(), `mohit-say-${process.pid}-${Number(id) || 0}.wav`), back = (a = {}) => { fs.rmSync(f, { force: true }); tell('aloud', { id, ...a }); }; if (!mac || !text) return back();
-    const p = spawn('/usr/bin/say', ['-o', f, '--file-format=WAVE', '--data-format=LEI16@22050', '-f', '-'], { stdio: ['pipe', 'ignore', 'ignore'] }); p.on('error', () => back()); p.stdin.on('error', () => {}); p.stdin.end(String(text).slice(0, 4000));
+    const p = spawn('/usr/bin/say', [...sayVoice(), '-o', f, '--file-format=WAVE', '--data-format=LEI16@22050', '-f', '-'], { stdio: ['pipe', 'ignore', 'ignore'] }); p.on('error', () => back()); p.stdin.on('error', () => {}); p.stdin.end(String(text).slice(0, 4000));
     p.on('exit', () => { try { back(readWav(fs.readFileSync(f))); } catch (e) { log('speech', `macOS voice: ${e.message}`); back(); } });
   }
   else if (name === 'took') log('speed', String(value).slice(0, 200));

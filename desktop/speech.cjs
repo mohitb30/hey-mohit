@@ -143,11 +143,11 @@ class Speech {
     const s = this.seg, pos = s ? (s.parts.length + (s.gone || 0)) * WINDOW / RATE : 0;
     return (both, score, heard) => {
       if (this.quietTill > Date.now()) return; if (s) s.best = Math.max(s.best || 0, score); if (this.beats?.best !== undefined) this.beats.best = Math.max(this.beats.best, score);
-      const line = this.state.line || CALLED;
+      const line = this.state.line || CALLED; let mineAt;
       if (both > line) {
         const far = this.looks(heard); if (far.d > (both >= SURE ? ROUGH : CLOSE)) { this.quietTill = Date.now() + 160; if (both >= 0.7 && Date.now() - (this.toldNo || 0) > 3000) { this.toldNo = Date.now(); this.send({ t: 'missed', text: far.text.split(/\s+/).slice(-3).join(' '), score: both }); } return; }
-if (this.mine) { const v = this.vid.score(heard, this.state.me, 'ph').score; if (v < CALL) { this.quietTill = Date.now() + 1200; return this.send({ t: 'stranger', score: v, what: 'call' }); } this.mineAt = Date.now(); if (s && this.seg === s) s.mine = v; }
-        this.quietTill = Date.now() + 700; this.net.forget(); this.hot = 0; if (s && this.seg === s) s.cut = pos; this.first = true; if (this.state.mode === 'sleep') this.state.mode = 'talk'; this.send({ t: 'woke', score: both });
+if (this.mine) { const v = this.vid.score(heard, this.state.me, 'ph').score; mineAt = v; if (v < CALL) { this.quietTill = Date.now() + 1200; return this.send({ t: 'stranger', score: v, what: 'call' }); } this.mineAt = Date.now(); if (s && this.seg === s) s.mine = v; }
+        this.quietTill = Date.now() + 700; this.net.forget(); this.hot = 0; if (s && this.seg === s) s.cut = pos; this.first = true; if (this.state.mode === 'sleep') this.state.mode = 'talk'; this.send({ t: 'woke', score: both, voice: mineAt });
         // After a while macOS moves the voice out of memory. Loading it now, while you talk, saves that time later.
         if (Date.now() - (this.spokeAt || 0) > 60000) this.say({ id: 0, text: 'Hello there.', warm: true });
       } else if (score > MAYBE && this.state.mode === 'sleep') { this.hot = 34; this.sure = 2; }
