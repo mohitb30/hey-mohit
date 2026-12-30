@@ -80,3 +80,12 @@ test('only the Claude account you chose is used', async () => {
   app.brain.setConfig({ claudeAccount: 'alex.rivera@example.com', enabled: { claude: true, codex: true }, prefer: 'balance' }); set({ week: 5, email: 'someone@else.com' }, { week: 60 }); const r = await ask({ text: LONG }); assert.equal(r.turn.via, 'codex'); assert.equal(app.brain.snaps.claude.state, 'wrong-account'); assert.match(app.brain.snaps.claude.note, /signed in as someone@else\.com/);
   app.brain.snaps = {}; set({ week: 5, email: 'Alex.Rivera@example.com' }, { week: 60 }); const s = await ask({ text: LONG }); assert.equal(s.turn.via, 'claude'); assert.equal(app.brain.snaps.claude.email, 'alex.rivera@example.com');
 });
+
+test('its own voice changes by asking', async () => {
+  const { ownVoice } = await import('../src/instant.mjs'), now = { speaker: 'fenrir', speed: 1.05 }, to = (t, n = now) => ownVoice(t, n)?.patch;
+  for (const t of ['change your voice to female', 'Capital change your Change your voice to female', 'who hath changed your voice to female', 'use a female voice', 'talk like a woman', 'switch to a woman\'s voice', 'I want a female voice', 'change your voice', 'make your voice female']) assert.deepEqual(to(t), { speaker: 'heart' }, t);
+  assert.deepEqual(to('Make it faster, change your voice to female'), { speaker: 'heart', speed: 1.2 }); assert.deepEqual(to('change your voice to Bella'), { speaker: 'bella' }); assert.deepEqual(to('another voice', { speaker: 'heart', speed: 1 }) ?? to('use another voice', { speaker: 'heart', speed: 1 }), { speaker: 'bella' }); assert.deepEqual(to('change your voice to male'), { speaker: 'puck' }); assert.deepEqual(to('change your voice to male', { speaker: 'heart', speed: 1 }), { speaker: 'michael' }); assert.deepEqual(to('talk slower'), { speed: 0.9 });
+  assert.match(ownVoice('did your voice change to female like I asked you', now).say, /Fenrir, a male voice/);
+  for (const t of ['learn my voice', 'send a voice message to Anna', 'change the title to Voice of the customer', 'open voice memos', 'make it faster', 'find a woman\'s shoe', 'change my voice to female in the video', 'talk to me about women in tech', 'what is a good voice for my video', 'speak to the man at the desk']) assert.equal(ownVoice(t, now), null, t);
+  const r = await ask({ text: 'Can you change your voice to female?' }); assert.equal(r.turn.via, 'instant'); assert.match(r.turn.text, /female voice/);
+});
