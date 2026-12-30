@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mohit</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><img src="icon.png" alt="" width="26" height="26"><span>Mohit</span></div>
+  <button id="new" class="plain">New chat</button>
+  <nav id="chats" aria-label="Chats"></nav>
+  <button id="voice-training" data-app>Voice training</button>
+</aside>
+
+<main>
+  <section id="stage" aria-label="Voice" hidden>
+    <button id="lamp" class="lamp" aria-label="Talk"><i></i></button>
+    <p id="vstate" role="status"></p>
+    <p id="vheard"></p>
+    <p id="vsaid"></p>
+    <div class="vbar">
+      <label class="check"><input type="checkbox" id="handsfree"> Hands-free</label>
+      <button id="vchat" class="plain">Show chat</button>
+      <button id="vend">End</button>
+    </div>
+    <p id="vnote"></p>
+  </section>
+  <section id="access" hidden>
+    <strong>Let Mohit use your apps</strong>
+    <p>macOS needs you to switch these on once. Mohit asks before it deletes, sends, uploads or buys anything.</p>
+    <div class="pick"><button id="a-access">Allow clicking and typing</button><button id="a-screen">Allow seeing apps</button><button id="a-restart" class="plain">Restart Mohit</button></div>
+  </section>
+  <div id="log" aria-live="polite"></div>
+  <form id="ask">
+    <div id="folderbar" hidden>
+      <label>Folder <input id="folder" placeholder="~/Documents/my-project" spellcheck="false" autocomplete="off"></label> <button type="button" id="choose" class="plain">Choose</button>
+      <label>Changes
+        <select id="permission">
+          <option value="ask">Ask me every time</option>
+          <option value="edits">Edit files freely, ask for commands</option>
+          <option value="read">Look only</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button type="button" id="mic" class="lamp" aria-label="Talk" title="Talk (press space when the box is empty)"><i></i></button>
+      <textarea id="text" rows="1" placeholder="Ask, or tell your Mac what to do" aria-label="Message"></textarea>
+      <button id="send">Send</button>
+    </div>
+    <div class="opts">
+      <label class="check"><input type="checkbox" id="task"> Work in a folder</label>
+      <label>Answer with <select id="provider"><option value="auto">Best choice</option><option value="claude">Claude</option><option value="codex">ChatGPT</option><option value="local">This Mac</option></select></label>
+      <label>Effort <select id="tier"><option value="auto">Match the question</option><option value="quick">Quick</option><option value="standard">Standard</option><option value="deep">Deep</option></select></label>
+      <label class="check"><input type="checkbox" id="speak"> Read answers aloud</label>
+    </div>
+  </form>
+</main>
+
+<aside id="tanks" aria-label="Plan usage">
+  <div class="head"><h2>What is left</h2><button id="refresh" class="plain">Refresh</button></div>
+  <div id="plans"></div>
+  <div id="today"></div>
+  <div id="timers"></div>
+  <button id="opensettings" class="plain">Settings</button>
+</aside>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <label>Use first <select id="s-first"><option value="claude">Claude, then ChatGPT</option><option value="codex">ChatGPT, then Claude</option><option value="balance">Whichever has more left</option><option value="only-codex">Only ChatGPT</option><option value="only-claude">Only Claude</option></select></label>
+    <label>Keep for myself, Claude <span><input type="number" id="s-rc" min="0" max="90"> %</span></label>
+    <label>Keep for myself, ChatGPT <span><input type="number" id="s-rx" min="0" max="90"> %</span></label>
+    <p>Mohit never spends this share of a limit unless you allow it for one message.</p>
+    <label>Model on this Mac <select id="s-local"><option value="fallback">When my plan is tight</option><option value="quick">For all quick questions</option><option value="off">Never</option></select></label>
+    <label>Home city <input id="s-city"></label>
+    <label data-web>Voice language <select id="s-lang"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="en-IN">English (India)</option><option value="de-DE">German</option><option value="hi-IN">Hindi</option></select></label>
+    <label>Voice <span><select id="s-voice" data-web></select><select id="s-speaker" data-app><option value="heart">Heart, warm</option><option value="bella">Bella, lively</option><option value="sarah">Sarah, calm</option><option value="nova">Nova, clear</option><option value="michael">Michael, steady</option><option value="fenrir">Fenrir, deep</option><option value="puck">Puck, upbeat</option></select> <button type="button" id="s-try" class="plain">Try</button></span></label>
+    <label data-app>Quick voice <input type="checkbox" id="s-quick"></label>
+    <label>Speaking speed <select id="s-speed"><option value="0.9">Slower</option><option value="1.05">Normal</option><option value="1.25">Faster</option></select></label>
+    <label>Wake phrase <input id="s-wake" maxlength="30"></label>
+    <p data-app>Five short recordings of you, kept only on this Mac.</p>
+    <label data-app>Always listen for it <input type="checkbox" id="s-always"></label>
+    <div id="voice-enrollment" data-app><h2>Your voice</h2><p>Say "Hey Mohit" five times and read two lines. Then it answers only to you. The recordings stay on this Mac.</p><button type="button" id="s-learn">Learn my voice</button><label>Answer only to me <input type="checkbox" id="s-only" aria-label="Answer only to me"></label></div>
+    <label data-app>Control my Mac <select id="s-control"><option value="ask">On, ask before risky steps</option><option value="off">Off</option></select></label>
+    <label data-app>Fast browsing <button type="button" id="s-fast" class="plain">Turn on in Chrome</button></label>
+    <p id="fastnote" role="status" data-app>Lets Mohit work inside web pages without moving the mouse. It switches on "Allow JavaScript from Apple Events" in Chrome, which other apps you allow to control Chrome could use too.</p>
+    <label data-app>Search in my files <input type="checkbox" id="s-lib"></label>
+    <label data-app>Folders to search <input id="s-folders"></label>
+    <p id="libnote" data-app></p>
+    <label data-app>My email <input id="s-email" type="email"></label>
+    <label>Words I use <textarea id="s-words" rows="2" placeholder="HubSpot, Kubernetes, rack = RAG"></textarea></label>
+    <p class="via">Names and terms, separated by commas. Write "heard = meant" for a word that is often misheard.</p>
+    <label data-app>Send email with <select id="s-mail"><option value="auto">Whatever is quickest</option><option value="mail">The Mail app</option><option value="gmail">Gmail in my browser</option></select></label>
+    <p data-app>The Mail app is quickest and does not need the browser. <button type="button" id="s-mailset" class="plain">Add my account to Mail</button></p>
+    <label data-app>Start at login <input type="checkbox" id="s-login"></label>
+    <div class="end"><button value="cancel" class="plain">Cancel</button><button id="s-save" value="save">Save settings</button></div>
+  </form>
+</dialog>
+<dialog id="consent">
+  <form method="dialog">
+    <h2>Hands-free would use the internet</h2>
+    <p>This browser cannot recognize your voice language on this Mac. Hands-free would send everything the microphone hears to the browser maker (Google for Chrome) for as long as it is on.</p>
+    <p>Pressing the lamp to talk also uses that service, but only while you are talking.</p>
+    <div class="end"><button value="no" class="plain">Only when I press the lamp</button><button value="yes">Allow hands-free</button></div>
+  </form>
+</dialog>
+<div id="alert" role="alert" hidden></div>
+<script src="app.js" type="module"></script>
+</body>
+</html>

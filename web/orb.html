@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mohit</title>
+<link rel="stylesheet" href="orb.css">
+</head>
+<body>
+<div id="wrap">
+  <section id="card" hidden>
+    <p id="heard"></p>
+    <p id="said"></p>
+    <div id="permit" hidden>
+      <strong id="ptitle"></strong>
+      <pre id="pdetail"></pre><p id="phint"></p>
+      <div class="pick"><button id="yes">Allow once</button><button id="no" class="quiet">Do not allow</button></div>
+    </div>
+    <div id="pick" class="pick" hidden></div>
+    <div id="train" hidden>
+      <p id="tlabel"></p>
+      <strong id="tline"></strong>
+      <ol id="tdots" aria-hidden="true"></ol>
+      <p id="tnote" role="status"></p>
+      <div class="pick" id="tbuttons"><button id="tgo">Start</button><button id="tlater" class="quiet">Later</button></div>
+    </div>
+    <div id="extra" hidden><button id="more">Open chat</button></div>
+  </section>
+  <section id="tasks" aria-label="Running tasks"></section>
+  <button id="ball" aria-label="Talk or stop"><canvas id="gl" width="440" height="440"></canvas></button>
+</div>
+<script src="orb.js" type="module"></script>
+</body>
+</html>
