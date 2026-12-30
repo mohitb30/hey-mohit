@@ -14,6 +14,18 @@ function distance(a, b) {
   for (let i = 1; i <= a.length; i++) { const next = [row[0] + drop(a[i - 1])]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + drop(a[i - 1]), next[j - 1] + drop(b[j - 1]), row[j - 1] + swap(a[i - 1], b[j - 1])); row = next; }
   return row[b.length];
 }
+// How far a few written words are from "Hey Mohit". 0 is exact, up to 2 is close, over 3 is something else.
+// Only for what the wake network has already picked out: it keeps other talk, a video or noise from counting as a call.
+const lazy = (w) => w.replace(/ee|ea|ie|y$/g, 'i').replace(/oo|ou|ow/g, 'o').replace(/aa/g, 'a').replace(/ck|c|q/g, 'k').replace(/th|dh|d/g, 't').replace(/z/g, 's').replace(/igh/g, 'i').replace(/(.)\1+/g, '$1');
+const SOFT = /[aeiouy]/, less = (c) => (c === 'h' ? 0.3 : SOFT.test(c) ? 0.6 : 1), other2 = (a, b) => (a === b ? 0 : SOFT.test(a) && SOFT.test(b) ? 0.35 : /[mbn]/.test(a) && /[mbn]/.test(b) ? 0.6 : /[tpkdvb]/.test(a) && /[tpkdvb]/.test(b) ? 0.5 : 1.6);
+export function callDistance(text) {
+  const w = plain(text).split(/\s+/).filter(Boolean); let top = 9;
+  for (let i = 0; i < w.length; i++) for (let n = 1; n <= 5 && i + n <= w.length; n++) {
+    const a = lazy(w.slice(i, i + n).join('')); if (a.length < 4 || a.length > 12) continue;
+    for (const b of ['heimohit', 'heimohi', 'himohit']) { let r = [0]; for (const c of b) r.push(r.at(-1) + less(c)); for (const c of a) { const q = [r[0] + less(c)]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(r[j] + less(c), q[j - 1] + less(b[j - 1]), r[j - 1] + other2(c, b[j - 1])); r = q; } top = Math.min(top, r[b.length]); }
+  }
+  return top;
+}
 const GREET = new Set(['hey', 'hay', 'hi', 'hello', 'ok', 'okay', 'haye', 'aye', 'k', 'kay']);
 const GLUED = /^(hey|hay|hi|he|ok|okay|k|kay)(?=.{2})/;
 
