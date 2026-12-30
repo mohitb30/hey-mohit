@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// Stand-in for `codex app-server`. Same messages, no network, no quota.
+import fs from 'node:fs'; import readline from 'node:readline'; import path from 'node:path';
+const conf = () => JSON.parse(fs.readFileSync(path.join(process.env.JUGAAD_HOME, 'fake.json'), 'utf8')).codex;
+const log = (o) => fs.appendFileSync(path.join(process.env.JUGAAD_HOME, 'calls.jsonl'), JSON.stringify({ who: 'codex', ...o }) + '\n');
+const out = (m) => console.log(JSON.stringify(m)); const at = (h) => Math.floor(Date.now() / 1000 + h * 3600);
+log({ args: process.argv.slice(2), leaked: Object.keys(process.env).filter((k) => /API_KEY|BASE_URL/.test(k)) });
+let n = 0; const rl = readline.createInterface({ input: process.stdin }); rl.on('close', () => process.exit(0));
+let task = null; const live = new Map(), tools = new Map();
+const finish = (threadId, turnId, text) => { for (const d of text.match(/\S+\s*/g)) out({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'm' + turnId, delta: d } }); out({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage: { last: { totalTokens: 1500, inputTokens: 1400, cachedInputTokens: 1000, outputTokens: 100 } } } }); out({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed', error: null } } }); };
+rl.on('line', (l) => {
+  const m = JSON.parse(l), S = conf(), ok = (result) => out({ id: m.id, result });
+  if (m.id === 900) { const yes = m.result.decision === 'accept'; return finish(task[0], task[1], yes ? 'Changed one file.' : 'Left it alone.'); }
+  switch (m.method) {
+    case 'initialize': return ok({});
+    case 'account/read': return ok({ account: S.auth === 'none' ? null : S.auth === 'key' ? { type: 'apiKey' } : { type: 'chatgpt', email: 'x', planType: S.plan || 'plus' } });
+    case 'account/rateLimits/read': return ok({ ordinaryUsageAllowed: true, rateLimits: { primary: { usedPercent: S.five, windowDurationMins: 300, resetsAt: at(S.fiveIn ?? 2.5) }, secondary: { usedPercent: S.week, windowDurationMins: 10080, resetsAt: at(S.weekIn ?? 84) }, credits: null, rateLimitReachedType: null } });
+    case 'model/list': return ok({ data: [{ model: 'big', description: 'Our most capable and intuitive model.', isDefault: true }, { model: 'mid', description: 'Fast, go-to model for coding and everyday work.' }, { model: 'old', description: 'Previous generation model for everyday work.' }, { model: 'small', description: 'Fast and affordable model for easier tasks.' }] });
+    case 'thread/start': conf.tools = m.params.config; log({ start: m.params }); tools.set('x-' + ++n, m.params.config); return ok({ thread: { id: 'x-' + n } });
+    case 'turn/steer': { const t = live.get(m.params.threadId); if (!t) return out({ id: m.id, error: { message: 'no turn' } }); t.push(m.params.input[0].text); log({ steer: m.params.input[0].text, thread: m.params.threadId }); return ok({}); }
+    case 'turn/interrupt': live.delete(m.params.threadId); out({ method: 'turn/completed', params: { threadId: m.params.threadId, turn: { id: m.params.turnId, status: 'interrupted', error: null } } }); return ok({});
+    case 'thread/resume': log({ resume: m.params.threadId }); return ok({ thread: { id: m.params.threadId } });
+    case 'turn/start': { const { threadId } = m.params, id = 't' + ++n; log({ prompt: m.params.input[0].text, model: m.params.model, effort: m.params.effort }); ok({ turn: { id } }); out({ method: 'turn/started', params: { threadId, turn: { id } } });
+      if (S.slow) { const wait = Number(/(\d+) ?ms/.exec(m.params.input[0].text.split("User's message:").at(-1))?.[1] || 0); live.set(threadId, []); return void setTimeout(() => { const l = live.get(threadId); if (!l) return; live.delete(threadId); finish(threadId, id, `Answer after ${wait}${l.length ? `, with ${l.join(' and ')}` : ''}.`); }, wait); }
+      if (S.fail === 'limit') return out({ method: 'turn/completed', params: { threadId, turn: { id, error: { message: 'You hit your usage limit.', codexErrorInfo: 'usageLimitExceeded' } } } });
+      if (S.fail === 'edit') { task = [threadId, id]; out({ method: 'item/started', params: { threadId, turnId: id, item: { type: 'fileChange', id: 'f1', changes: [{ path: 'a.txt', diff: '+hi' }] } } }); return out({ id: 900, method: 'item/fileChange/requestApproval', params: { threadId, turnId: id, itemId: 'f1' } }); }
+      if (S.ask && conf.tools?.['mcp_servers.mac.url']) return void fetch(conf.tools['mcp_servers.mac.url'], { method: 'POST', headers: { ...conf.tools['mcp_servers.mac.http_headers'], 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { question: S.ask, options: S.options } } }) }).then((r) => r.json()).then((r) => finish(threadId, id, `I used this: ${r.result.content[0].text}`));
+      return finish(threadId, id, S.answer || 'Codex here with an answer.'); }
+    default: if (m.id !== undefined) ok({});
+  }
+});
