@@ -148,6 +148,23 @@ async function macCommand(t, { control: c, ask, say }) {
   return null;
 }
 
+// Its own voice: "change your voice to female", "another voice", "talk slower". Returns what to change and what to say, or null.
+const HER = ['heart', 'bella', 'sarah', 'nova'], HIM = ['michael', 'fenrir', 'puck'], named = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
+export function ownVoice(t, now) {
+  const l = t.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim(), have = [...HER, ...HIM].includes(now.speaker) ? now.speaker : 'heart', her = HER.includes(have), kind = (s) => (HER.includes(s) ? 'female' : 'male');
+  if (l.split(' ').length > 16 || /voice ?(mail|memo|note|message|over|training|call|recording)|(learn|train|teach|recogni[sz]e|know|only|record|hear)\b.*voice|\b(my|his|their|this|that) voice/.test(l)) return null;
+  const about = /\b(voices?|sound|speak|talk)\b/.test(l), girl = /\b(females?|woman|women|womans|girls?|lady|ladies|feminine)\b/.test(l), boy = /\b(males?|man|men|mans|guys?|boys?|masculine)\b/.test(l), name = [...HER, ...HIM].find((s) => new RegExp(`\\b${s}\\b`).test(l));
+  // "Who hath changed your voice to female" is how "could you change" is sometimes heard.
+  if (/^(did|do|does|is|are|was|has|have|which|what|who|whose)\b/.test(l) && !/^(who|what|do|have) (hath|has|you|to)? ?changed? your voice to\b/.test(l)) return /\byour? voice\b|\bvoice (do|are|is)\b/.test(l) ? { say: `My voice is ${named(have)}, a ${kind(have)} voice.` } : null;
+  if (!about) return null;
+  const quick = /\b(faster|quicker|speed up)\b/.test(l), slow = /\b(slower|slow down|more slowly)\b/.test(l), plain = /\bnormal (speed|pace)\b/.test(l), act = /\b(changed?|switch|set|make|use|turn|give|want|need|try|pick|choose|get|speak|talk|sound|like|have)\b/.test(l), voice = /\bvoices?\b/.test(l), like = /\b(sound|speak|talk) (more )?(like|as|with|in) (a|an)\b/.test(l), patch = {};
+  if (act && (voice || like) && (girl !== boy || name)) { const list = girl ? HER : HIM; patch.speaker = name || (list.includes(have) ? list[(list.indexOf(have) + 1) % list.length] : list[0]); }
+  else if (act && voice && !girl && !boy && (/\b(another|different|other|new|next)\b/.test(l) ? /\b(your|a|an|another|the)\b/.test(l) : /^(change|switch) (your|the) voice( now| again)?$/.test(l))) { const list = /\b(another|different|other|new|next)\b/.test(l) ? (her ? HER : HIM) : her ? HIM : HER; patch.speaker = list[(list.indexOf(have) + 1) % list.length]; }
+  if ((quick || slow || plain) && (patch.speaker || (voice && /\byour\b/.test(l)) || /^((can|could) you )?(speak|talk) (a (bit|little) |much )?(faster|quicker|slower|more slowly|at (a )?normal (speed|pace))\b/.test(l))) patch.speed = plain ? 1.05 : Math.round(Math.min(1.5, Math.max(0.75, now.speed + (quick ? 0.15 : -0.15))) * 100) / 100;
+  if (!Object.keys(patch).length) return null;
+  return { patch, say: [patch.speaker && `Done. This is ${named(patch.speaker)}, a ${kind(patch.speaker)} voice.`, patch.speed && (plain ? 'I speak at normal speed now.' : quick ? 'I speak faster now.' : 'I speak slower now.')].filter(Boolean).join(' ') };
+}
+
 // Returns an answer, or null to let the AI take it.
 export async function instant(raw, ctx) {
   const t = raw.trim().replace(/^(hey |hi |ok |okay )?(jugaad|mohit)[,:]?\s*/i, '').replace(/[?.!]+$/, '').replace(/^(please |(can|could|would) you (please )?)/i, '').replace(/,? please$/i, '').trim();
@@ -156,6 +173,7 @@ export async function instant(raw, ctx) {
   const run = async (fn) => (mac ? fn() : MAC_ONLY);
 
   if (ctx.control?.capture) { const c = captureCommand(t); if (c) { if (c.do === 'meeting_stop' || c.do === 'meeting_rescue') ctx.say?.('Writing the notes'); return ctx.control.call('capture', c, { ask: ctx.ask }); } }
+  { const c = ctx.brain?.setConfig && ctx.brain.config?.voice && ownVoice(t, ctx.brain.config.voice); if (c) { if (c.patch) { ctx.brain.setConfig({ voice: c.patch }); ctx.brain.onConfig?.(ctx.brain.config); } return c.say; } }
   // The tasks that are running right now.
   const jobs = ctx.brain?.jobList?.(ctx.me) || [], few = (j) => j.text.split(' ').slice(0, 9).join(' ').replace(/[.?!,]+$/, '');
   if (/^(what('s| is| are) (you )?(doing|working on|running|going on)( (right )?now)?|what are you (doing|working on|up to)( (right )?now| at the moment)?|(task |tasks )?status|how('s| is) it going|are you (still )?(working|busy)( on (it|that|something))?|(show|list) (my |the |your )?(running )?tasks)$/i.test(t)) return !jobs.length ? 'Nothing right now.' : `${jobs.length === 1 ? 'One thing' : `${jobs.length} things`}: ${jobs.map((j) => `${few(j)}${j.needs ? ', which needs your answer' : j.step ? `, now: ${j.step.toLowerCase()}` : ''}`).join('; ')}.`;

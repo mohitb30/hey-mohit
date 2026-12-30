@@ -18,7 +18,7 @@ const same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from
 export function createServer({ port, brainOptions, onConfig = () => {}, onQuit = null, onCheck = null } = {}) {
   ensureHome();
   const token = accessToken(); const watchers = new Set();
-  const brain = new Brain({ ...brainOptions, broadcast: (m) => { for (const w of watchers) w.write(`data: ${JSON.stringify(m)}\n\n`); } });
+  const brain = new Brain({ ...brainOptions, broadcast: (m) => { for (const w of watchers) w.write(`data: ${JSON.stringify(m)}\n\n`); } }); brain.onConfig = onConfig;
   const usePort = port ?? brain.config.port;
 
   const body = (req) => new Promise((ok, no) => { let s = ''; req.setEncoding('utf8'); req.on('data', (d) => { s += d; if (s.length > 1e6) { no(new Error('That message is too long.')); req.destroy(); } }); req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { no(new Error('Bad request.')); } }); });
