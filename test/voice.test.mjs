@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { Voice, Sentences, findWake, afterWake, isBye, pickVoice, setOwn, heardAs, isGone, cutEcho, ownWords } from '../web/voice.js';
+import { Voice, Sentences, findWake, callDistance, afterWake, isBye, pickVoice, setOwn, heardAs, isGone, cutEcho, ownWords } from '../web/voice.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('hears the wake word however it is written', () => {
@@ -160,4 +160,9 @@ test('with a voice profile another voice is ignored everywhere, but it may say s
 });
 test('yes counts before the question is finished, but only when it is over and yours', async () => {
   const r = rig({ speakMs: 300 }); let yes = 0, unsure = 0; r.v.on.unsure = () => unsure++; r.v.on.allow = () => yes++; await r.v.start({ handsFree: true }); r.v.askUser('Move these files to the Trash?', { permit: true, voice: true }); await wait(10); assert.equal(r.v.state, 'speaking'); r.v.hear('approve', false, false, undefined, true, -1, true); r.v.hear('approve', false, false, undefined, true, 1, false); assert.equal(yes, 0); assert.equal(unsure, 1); r.v.hear('approve', false, false, undefined, true, 1, true); assert.equal(yes, 1); r.v.end();
+});
+
+test('words that only sound a little like the wake phrase are not a call', () => {
+  for (const t of ['Hey Mohit.', 'He moved it.', 'Hey, mohet.', 'Hey more hit.', 'Emohit.']) assert.ok(callDistance(t) <= 2.5, `${t} ${callDistance(t)}`);
+  for (const t of ['', 'Yeah.', 'No, yeah.', 'And how', 'I love you.', 'They were good.', 'One more time.', 'People should not', 'Thanks for having me.', 'an announcement']) assert.ok(callDistance(t) > 2.5, `${t} ${callDistance(t)}`);
 });
