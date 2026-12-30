@@ -200,13 +200,15 @@ Say "go away" to silence and hide it at once. It stays away for at least 30 seco
 
 ### Measured results
 
-Tested with 40 recordings of computer-made Indian and other voices that the network had never heard, in three conditions:
+Tested with 114 recordings of computer-made Indian and other voices that the network had never heard, in three conditions:
 
-| Situation | General wake model | This network |
-|---|---|---|
-| Normal room | 28 of 40 | 40 of 40 |
-| Background noise | 25 of 40 | 40 of 40 |
-| Far from the Mac | 15 of 40 | 39 of 40 |
+| Situation | Heard |
+|---|---|
+| Normal room | 113 of 114 |
+| Background noise | 112 of 114 |
+| Far from the Mac | 95 of 114 |
+
+In 2.6 hours of real recorded speech and 40 minutes of background noise it never woke by mistake. A call must pass two checks: the network, and the words the speech model writes for it.
 
 Real voices can still differ, so teach it yours.
 

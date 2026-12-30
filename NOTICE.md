@@ -5,7 +5,7 @@
 | Part | From | License |
 |---|---|---|
 | `desktop/wake/mel.onnx`, `desktop/wake/ear.onnx` | [openWakeWord](https://github.com/dscripka/openWakeWord) by David Scripka. The second is based on Google's speech embedding model. Unchanged, renamed | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
-| `desktop/wake/mohit.onnx` | Trained for this project on computer-made voices, on top of the two files above | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| `desktop/wake/mohit.onnx` | Trained for this project on top of the two files above. Calls: computer-made voices. Everything else: computer-made voices, and real speech and noise from [MS-SNSD](https://github.com/microsoft/MS-SNSD), which includes the VCTK corpus (University of Edinburgh), and [ESC-50](https://github.com/karolpiczak/ESC-50) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | `desktop/voices.json` | Numbers that describe 52 computer-made voices, for comparison. Made with the [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices and a [Piper](https://github.com/rhasspy/piper) voice trained on [L2-ARCTIC](https://psi.engr.tamu.edu/l2-arctic-corpus/) | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), as L2-ARCTIC |
 | `web/inter.woff2` | [Inter](https://github.com/rsms/inter) | SIL Open Font License, see `web/inter-LICENSE.txt` |
 
