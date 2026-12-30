@@ -1,0 +1,24 @@
+{
+  "name": "jugaad",
+  "version": "0.3.0",
+  "description": "A local voice assistant that runs on your ChatGPT plan, paced to its limits.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "jugaad": "bin/jugaad.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bin/jugaad.mjs start",
+    "check": "node bin/jugaad.mjs check",
+    "build": "node bin/jugaad.mjs start",
+    "pretest": "chmod +x test/fakes/*",
+    "test": "node --test test/*.test.mjs"
+  },
+  "main": "desktop/main.mjs",
+  "productName": "Mohit",
+  "license": "MIT",
+  "author": "Mohit Babel"
+}
