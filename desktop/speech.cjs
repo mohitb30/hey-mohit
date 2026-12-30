@@ -6,8 +6,8 @@ const RATE = 16000, WINDOW = 512;
 // Said to stop it. That works for everybody, also when it otherwise answers only to you.
 const HALT = /\b(stop|quiet|shut up|enough|wait|hold on|cancel|go away|pause)\b/i;
 // Scores of the wake network. Above CALLED twice in a row it is the wake phrase. Above MAYBE the text decides.
-// Between CALLED and SURE the words just before must also look a little like the name.
-const CALLED = 0.5, SURE = 0.88, MAYBE = 0.2, LIKE = /m|[bnv]o|hit|heat/i;
+// The words must look like the name too: closely for a score near CALLED, a little when the network is SURE.
+const CALLED = 0.5, SURE = 0.9, MAYBE = 0.2, CLOSE = 2.5, ROUGH = 3.5;
 // The app's American voices: name to speaker number in the Kokoro model.
 const SPEAKERS = { heart: 3, bella: 2, sarah: 9, nova: 7, michael: 16, fenrir: 14, puck: 18 };
 // The same names in the quick voice (Supertonic). It needs about a quarter of the time and a third of the memory.
@@ -47,7 +47,7 @@ class Speech {
   }
   async load() {
     const m = (...p) => path.join(this.models, ...p), threads = Math.min(4, Math.max(2, require('node:os').cpus().length >> 1)), { lib } = this;
-    const v = await import(pathToFileURL(path.join(__dirname, '../web/voice.js'))); this.findWake = v.findWake; this.heardAs = v.heardAs; this.other = v.other; this.setOwn = v.setOwn; v.setOwn(this.state.own);
+    const v = await import(pathToFileURL(path.join(__dirname, '../web/voice.js'))); this.findWake = v.findWake; this.heardAs = v.heardAs; this.callDistance = v.callDistance; this.other = v.other; this.setOwn = v.setOwn; v.setOwn(this.state.own);
     this.vad = new lib.Vad({ sileroVad: { model: m('silero_vad.onnx'), threshold: 0.5, minSpeechDuration: 0.12, minSilenceDuration: 0.32, windowSize: WINDOW, maxSpeechDuration: 30 }, sampleRate: RATE, numThreads: 1, provider: 'cpu', debug: 0 }, 40);
     const a = (f) => m('sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', f);
     this.asr = new lib.OfflineRecognizer({ featConfig: { sampleRate: RATE, featureDim: 80 }, modelConfig: { transducer: { encoder: a('encoder.int8.onnx'), decoder: a('decoder.int8.onnx'), joiner: a('joiner.int8.onnx') }, tokens: a('tokens.txt'), numThreads: threads, provider: this.cpu, modelType: 'nemo_transducer', debug: 0 } });
@@ -145,7 +145,7 @@ class Speech {
       if (this.quietTill > Date.now()) return; if (s) s.best = Math.max(s.best || 0, score); if (this.beats?.best !== undefined) this.beats.best = Math.max(this.beats.best, score);
       const line = this.state.line || CALLED;
       if (both > line) {
-        if (both < SURE && s && this.seg === s && !this.looks(s, pos)) { this.quietTill = Date.now() + 160; return; }
+        const far = this.looks(heard); if (far.d > (both >= SURE ? ROUGH : CLOSE)) { this.quietTill = Date.now() + 160; if (both >= 0.7 && Date.now() - (this.toldNo || 0) > 3000) { this.toldNo = Date.now(); this.send({ t: 'missed', text: far.text.split(/\s+/).slice(-3).join(' '), score: both }); } return; }
 if (this.mine) { const v = this.vid.score(heard, this.state.me, 'ph').score; if (v < CALL) { this.quietTill = Date.now() + 1200; return this.send({ t: 'stranger', score: v, what: 'call' }); } this.mineAt = Date.now(); if (s && this.seg === s) s.mine = v; }
         this.quietTill = Date.now() + 700; this.net.forget(); this.hot = 0; if (s && this.seg === s) s.cut = pos; this.first = true; if (this.state.mode === 'sleep') this.state.mode = 'talk'; this.send({ t: 'woke', score: both });
         // After a while macOS moves the voice out of memory. Loading it now, while you talk, saves that time later.
@@ -154,7 +154,7 @@ if (this.mine) { const v = this.vid.score(heard, this.state.me, 'ph').score; if 
     };
   }
   // The last words up to that moment, as the speech model writes them.
-  looks(s, pos) { const st = this.asr.createStream(); st.acceptWaveform({ samples: louder(this.join(s.parts)), sampleRate: RATE }); this.asr.decode(st); const r = this.asr.getResult(st), from = pos - (s.gone || 0) * WINDOW / RATE - 1.3; return LIKE.test(r.tokens.filter((t, i) => r.timestamps[i] >= from).join('')); }
+  looks(heard) { const st = this.asr.createStream(); st.acceptWaveform({ samples: louder(heard), sampleRate: RATE }); this.asr.decode(st); const text = this.asr.getResult(st).text.trim(); return { text, d: text && [1, 2, 3, 4].some((n) => (this.state.own || []).includes(this.heardAs(text, n))) ? 0 : this.callDistance(text) }; }
   join(parts) { const o = new Float32Array(parts.length * WINDOW); parts.forEach((p, i) => o.set(p, i * WINDOW)); return o; }
   decode(s, final) {
     if (this.learning && !final) return; s.began = Date.now();
