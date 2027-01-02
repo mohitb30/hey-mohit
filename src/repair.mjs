@@ -44,17 +44,20 @@ export class Repair {
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
   swap(from) { const next = `${this.code}.new`, before = `${this.code}.before`; copyCode(from, next); fs.rmSync(before, { recursive: true, force: true }); if (fs.existsSync(this.code)) fs.renameSync(this.code, before); fs.renameSync(next, this.code); }
-  restart(ms = 6000) { setTimeout(() => this.app.restart?.(), ms).unref?.(); }
+  // It never restarts in the middle of a request or an answer: it waits until nothing is going on.
+  async calm(most = 0) { const from = Date.now(); while (this.free && !this.free() && !(most && Date.now() - from > most)) await nap(this.step || 2000); }
+  restart(ms = 6000) { setTimeout(() => this.calm(120000).then(() => this.app.restart?.()), ms).unref?.(); }
 
   // Updates
   waiting() { const s = this.source; if (!s) return null; try { const print = codePrint(s); return print === codePrint(this.code) ? null : { dir: s, print }; } catch { return null; } }
   // Some updates change the app itself or its parts. Those need the installer.
   needsInstaller(dir) { const read = (d) => { try { return fs.readFileSync(path.join(d, 'desktop/install.mjs'), 'utf8'); } catch { return ''; } }, pick = (t) => [/const ELECTRON = .*/.exec(t)?.[0], /const USES = .*/.exec(t)?.[0], /const MODELS = \[[^]*?\n\];/.exec(t)?.[0]].join(), shell = (d) => { try { return fs.readFileSync(path.join(d, 'desktop/shell.mjs'), 'utf8'); } catch { return ''; } }; return pick(read(dir)) !== pick(read(this.code)) || shell(dir) !== shell(this.code); }
-  async update() {
+  async update(quietly = false) {
     const w = this.waiting(); if (!this.source) return 'I do not know which folder I was installed from. Open Start Mohit.command once, then I can update myself.'; if (!w) return 'You have the newest version.';
     if (this.needsInstaller(w.dir)) { await sh('/usr/bin/open', [path.join(w.dir, 'Start Mohit.command')]); return 'This update changes the app itself, so I opened the installer. It does the rest.'; }
     await nap(1500); if (codePrint(w.dir) !== w.print) return 'The new files are still being copied. Try again in a minute.';
     try { await this.tryOut(w.dir); } catch (e) { return `I did not install the update, because it failed its test: ${e.message}`; }
+    if (quietly) { await this.calm(); if (codePrint(w.dir) !== w.print) return 'The new files are still being copied. Try again in a minute.'; }
     this.swap(w.dir); this.stamp(); this.restart(); return 'Updated. I am restarting now, back in a few seconds.';
   }
   stamp(skip = '') { const p = file('installed.json'), i = readJson(p, {}); writeJson(p, { ...i, print: '', skip, at: new Date().toISOString() }); }
@@ -98,11 +101,11 @@ export class Repair {
   // Installs a newer version from the folder by itself, once its files stopped changing and nothing is running.
   // A version that failed its test, or that you went back from, is not tried again. "auto": false in installed.json turns this off.
   watch(tell, free = () => false, { first = 15000, every = 20000 } = {}) {
-    let seen = '', trying = false; const look = async () => {
+    this.free = free; let seen = '', trying = false; const look = async () => {
       const w = this.waiting(), i = readJson(file('installed.json'), {}); if (trying || !w || w.print === i.skip || w.print === this.failed) { if (!w) seen = ''; return; }
       if (w.print !== seen) { seen = w.print; return; }
       if (i.auto === false || this.needsInstaller(w.dir)) { if (w.print !== this.told) { this.told = w.print; tell(i.auto === false ? 'An update is ready. Say "update yourself" to install it.' : 'An update is ready. Open Start Mohit.command in the jugaad folder to install it.'); } return; }
-      if (!free()) return; trying = true; try { const t = await this.update(); this.log('update', t); if (/^Updated/.test(t)) tell('I installed an update and am restarting.'); else if (!/still being copied/.test(t)) { this.failed = w.print; tell(t); } } catch (e) { this.failed = w.print; this.log('update', e.message); } finally { trying = false; }
+      if (!free()) return; trying = true; try { const t = await this.update(true); this.log('update', t); if (/^Updated/.test(t)) tell('I installed an update and am restarting.'); else if (!/still being copied/.test(t)) { this.failed = w.print; tell(t); } } catch (e) { this.failed = w.print; this.log('update', e.message); } finally { trying = false; }
     };
     setTimeout(look, first).unref?.(); setInterval(look, every).unref?.();
   }

@@ -19,7 +19,7 @@ const MAC = 'You are Mohit, a personal assistant that can control this Mac with 
 const UNSURE = ' (The speech recognition was very unsure this time. If you can tell what was meant, do it. If not, say only: Sorry, say that again? Before anything that sends, deletes or buys, ask if you understood it right.)';
 const SPOKEN = '(Spoken message, so some words may be misheard. Work out what was probably said from how the words sound. If no sense can be made of it, say in a few words that you did not catch it. Your answer is read aloud: sound like a friendly person talking, start with a sentence of only a few words, use one to three short sentences and no lists, symbols, links or code, unless asked for detail.)';
 const TASK = 'You are Mohit, a personal assistant working in one folder on the user\'s Mac. If CLAUDE.md or AGENTS.md exists there, read it first. Read only the files you need, stay inside this folder, and finish with a short summary of what changed.';
-const stepText = (tool, a = {}) => { const cut = (x) => String(x ?? '').replace(/\s+/g, ' ').slice(0, 70); return { app: `${a.do} ${a.name || 'apps'}`, tabs: `${a.do} tab ${a.match || a.url || ''}`, web: `${a.read ? 'Read' : 'Use'} ${a.url || 'the page'}${a.steps?.length ? `: ${a.steps.map((s) => `${s.do} ${s.on || s.text || s.path || ''}`.trim()).join(', ')}` : ''}`, files: `${a.do} ${[a.path].flat().filter(Boolean).join(', ') || a.name || ''}`, see: `look at ${a.app || 'the screen'}`, act: `${a.do} ${a.on || a.path || a.text || [a.keys].flat().filter(Boolean).join(' ') || ''}`, quick: a.command, library: `search your files: ${[a.queries].flat()[0] || ''}`, mail: `email ${[a.to].flat().join(', ')}`, capture: { screenshot: 'take a screenshot', record: 'record the screen', stop_recording: 'save the recording', meeting_start: 'take meeting notes', meeting_stop: 'write the meeting notes', meeting_next: 'wait for the next meeting' }[a.do] || a.do, script: a.why || 'run a script' }[tool]?.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()).slice(0, 90).trim() || cut(tool); };
+const stepText = (tool, a = {}) => { const cut = (x) => String(x ?? '').replace(/\s+/g, ' ').slice(0, 70); return { app: `${a.do} ${a.name || 'apps'}`, tabs: `${a.do} tab ${a.match || a.url || ''}`, web: `${a.read ? 'Read' : 'Use'} ${a.url || 'the page'}${a.steps?.length ? `: ${a.steps.map((s) => `${s.do} ${s.on || s.text || s.path || ''}`.trim()).join(', ')}` : ''}`, files: `${a.do} ${[a.path].flat().filter(Boolean).join(', ') || a.name || ''}`, see: `look at ${a.app || 'the screen'}`, act: `${a.do} ${a.on || a.path || a.text || [a.keys].flat().filter(Boolean).join(' ') || ''}`, quick: a.command, library: `search your files: ${[a.queries].flat()[0] || ''}`, inbox: a.find ? `check your email for ${cut(a.find)}` : 'check your email', mail: `email ${[a.to].flat().join(', ')}`, capture: { screenshot: 'take a screenshot', record: 'record the screen', stop_recording: 'save the recording', meeting_start: 'take meeting notes', meeting_stop: 'write the meeting notes', meeting_next: 'wait for the next meeting' }[a.do] || a.do, script: a.why || 'run a script' }[tool]?.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()).slice(0, 90).trim() || cut(tool); };
 // Words that carry on with what is running, instead of starting something new.
 const ADDS = /^((and|also|oh|wait|sorry|actually|no|yes|okay|ok|but|please|then)[ ,.]+)*(make (it|that|them|this|sure)\b|change (it|that|them|the)\b|(actually|instead|rather|i mean(t)?|correction|not that|also|and|but|wait|sorry|plus)\b|(use|add|include|put|write|keep|send|attach|save|call|name|translate|shorten) (it|that|them|this|those)\b|(add|include|put) .+ (to|in|into|on) (it|that|this|them|the (email|mail|doc|document|report|file|pdf|page|summary|one[ -]?pager|list|message|presentation))\b|don'?t (include|use|send|forget|add|write|mention|make)\b|do not (include|use|send|add|write|mention|make)\b|(only|without|not|skip|leave out|shorter|longer|in (english|german|hindi))\b)|\b(instead|as well|too)[.!]?$/i;
 const LEAD = /^((and|also|oh|okay|ok|then|please|now)[ ,]+)+/i;
@@ -56,7 +56,7 @@ export class Brain {
     const cfg = () => this.config;
     this.claude = new Claude(cfg); this.codex = new Codex(cfg); this.local = new Local(cfg);
     this.snaps = readJson(file('usage.json'), {}); this.checking = {};
-    this.running = new Map(); this.open = new Map(); this.work = new Map(); this.hands = new Map(); this.approvals = new Map(); this.places = 5; this.queue = []; this.timers = new Map();
+    this.running = new Map(); this.open = new Map(); this.work = new Map(); this.hands = new Map(); this.approvals = new Map(); this.places = os.totalmem() < 9e9 ? 3 : 5; this.queue = []; this.timers = new Map();
     for (const t of readJson(file('timers.json'), [])) this.arm(t);
   }
 
@@ -112,7 +112,9 @@ export class Brain {
   stored(id) { return okId(id) ? readJson(file('chats', `${id}.json`), null) : null; }
   deleteChat(id) { if (okId(id) && !this.running.has(id)) fs.rmSync(file('chats', `${id}.json`), { force: true }); }
   newChat() { return { id: crypto.randomBytes(6).toString('hex'), title: '', created: Date.now(), updated: Date.now(), turns: [], sessions: {} }; }
-  saveChat(c) { if (c.side) return; c.updated = Date.now(); writeJson(file('chats', `${c.id}.json`), c); this.broadcast({ type: 'chats', id: c.id }); }
+  saveChat(c) { if (c.side) return; c.updated = Date.now(); 
+    // What was asked beside a longer task is kept too, also before that task has ended.
+    const beside = [...(this.sides?.get(c.id)?.values() || [])]; writeJson(file('chats', `${c.id}.json`), c.later?.length || beside.length ? { ...c, later: undefined, turns: [...c.turns, ...(c.later || []), ...beside] } : c); this.broadcast({ type: 'chats', id: c.id }); }
 
   // Approvals
   approve(id, yes) { const a = this.approvals.get(id); if (!a || typeof yes !== 'boolean') return false; a(yes); return true; }
@@ -126,7 +128,7 @@ export class Brain {
       return new Promise((done) => {
         const id = crypto.randomBytes(8).toString('hex');
         const end = (v) => { if (!this.approvals.has(id)) return; clearTimeout(t); this.approvals.delete(id); if (!v) declined.add(key); signal.removeEventListener('abort', no); emit({ type: 'approved', id, yes: v }); done(v); };
-        const no = () => end(false); const t = setTimeout(no, 600000);
+        const no = () => end(false); const t = setTimeout(() => { this.logError('approval', new Error(`no answer in 4 minutes, so it was left: ${String(q.title).slice(0, 80)}`)); no(); }, 240000);
         end.key = key; this.approvals.set(id, end); signal.addEventListener('abort', no, { once: true });
         emit({ type: 'approval', id, ...q, ...(rules.quick ? { quick: true } : {}) });
       });
@@ -159,7 +161,7 @@ export class Brain {
   // The newest running job that belongs to this chat.
   latest(chat, not) { return [...this.work.values()].filter((j) => j.chat === chat && j.id !== not && !j.small).sort((a, b) => b.at - a.at)[0] || null; }
   // Adds a finished side job to the chat it came from. If that chat is still busy, its answer comes first.
-  join(side) { const p = this.open.get(side.side), add = side.turns.slice(side.from).filter((t) => !t.added); if (p) { (p.later ||= []).push(...add); return; } const c = this.stored(side.side); if (c) { c.turns.push(...add); this.saveChat(c); } }
+  join(side) { const p = this.open.get(side.side), has = (l, t) => l.some((x) => x.role === 'user' && t.role === 'user' && x.at === t.at && x.text === t.text); let add = side.turns.slice(side.from).filter((t) => !t.added); this.sides?.get(side.side)?.delete(side.id); if (p) { add = add.filter((t) => !has(p.turns, t)); (p.later ||= []).push(...add); this.saveChat(p); return; } const c = this.stored(side.side); if (c) { c.turns = c.turns.filter((t) => !has(add, t)); c.turns.push(...add); this.saveChat(c); } }
   // The part of the Mac control that remembers what this job has on its screen.
   hand(id, signal) { const mac = this.mac; if (!mac?.fork) return mac; let h = this.hands.get(id); if (!h) { h = mac.fork(id); this.hands.set(id, h); for (const [k, x] of this.hands) if (this.hands.size > 12 && !this.running.has(k)) { x.leave?.(); this.hands.delete(k); } } h.signal = signal; h.fresh?.(); return h; }
   // Not more than a few AI requests at the same moment.
@@ -167,7 +169,7 @@ export class Brain {
   leave() { const n = this.queue.shift(); if (n) n.ok(); else this.places++; }
   // A conversation opened ahead of time, for example when you say the wake phrase.
   warm() {
-    if (!this.mac || !this.toolUrl) return; const p = choose({ text: 'hi', mode: 'chat', snaps: this.snaps, cfg: this.config, local: null, now: Date.now(), mac: true }); if (!['claude', 'codex'].includes(p.provider)) return; const n = p.provider;
+    if (!this.mac || !this.toolUrl || this.tight) return; const p = choose({ text: 'hi', mode: 'chat', snaps: this.snaps, cfg: this.config, local: null, now: Date.now(), mac: true }); if (!['claude', 'codex'].includes(p.provider)) return; const n = p.provider;
     if (n === 'claude' && this.claude.live) return; // The chat that is still open goes on.
     if (this.spare?.name === n && Date.now() - this.spare.at < 600000) return; const link = crypto.randomBytes(8).toString('hex');
     this.spare = { link, name: n, at: Date.now(), id: this[n].prepare({ ...(n === 'claude' ? { model: openModel(this.config.models.claude, 'quick', p.fullModels) || 'haiku', effort: 'low' } : {}), mode: 'chat', permission: 'ask', cwd: file('workspace'), system: MAC, tools: { url: `${this.toolUrl}/mcp?chat=${link}`, key: mcpKey } }).catch(() => null) };
@@ -228,6 +230,7 @@ export class Brain {
     const cwd = mode === 'task' ? checkFolder(req.folder) : file('workspace');
     if (!chat.title) chat.title = text.replace(/\s+/g, ' ').slice(0, 60);
     chat.turns.push({ role: 'user', text, at: Date.now() });
+    if (chat.side && this.open.get(chat.side)) { this.sides ||= new Map(); if (!this.sides.has(chat.side)) this.sides.set(chat.side, new Map()); this.sides.get(chat.side).set(chat.id, chat.turns.at(-1)); this.saveChat(this.open.get(chat.side)); }
     this.saveChat(chat);
     emit({ type: 'chat', id: main.id, job: chat.id, title: main.title || chat.title });
     const finish = (turn) => { const t = { role: 'assistant', at: Date.now(), ...turn }; chat.turns.push(t); if (chat.side) this.join(chat); else { if (chat.later) { chat.turns.push(...chat.later); delete chat.later; } this.saveChat(chat); } emit({ type: 'done', turn: t }); return chat; };
@@ -294,7 +297,8 @@ export class Brain {
         if (signal.aborted) throw new Error('The user stopped this. Do nothing more.');
         if (tool === 'ask') { said = true; const a = await question(args.question, args.options); if (signal.aborted) throw new Error('The user stopped this. Do nothing more.'); return a; }
         out({ type: 'step', text: stepText(tool, args) });
-        const r = await mac.call(tool, args, { ask, quick: (t) => this.quickly(t, null, undefined, signal, chat.id) }).catch((e) => { steps.push(`${steps.pop()} (did not work)`); this.logError(`${tool} ${args?.do || ''} ${args?.app || args?.name || args?.browser || ''}`.trim(), e); throw e; });
+        const from = Date.now(), r = await mac.call(tool, args, { ask, quick: (t) => this.quickly(t, null, undefined, signal, chat.id) }).catch((e) => { steps.push(`${steps.pop()} (did not work)`); this.logError(`${tool} ${args?.do || ''} ${args?.app || args?.name || args?.browser || ''}`.trim(), e); throw e; });
+        if (Date.now() - from > 20000) this.logError('slow', new Error(`The user stopped this or it waited: ${tool} took ${Math.round((Date.now() - from) / 1000)} seconds`));
         if (signal.aborted) throw new Error('The user stopped this. Do nothing more.'); return r;
       });
       try {

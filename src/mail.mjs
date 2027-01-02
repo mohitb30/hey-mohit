@@ -101,4 +101,35 @@ async function gmail(control, { to, subject, body, files, me }) {
   for (let i = 0; i < 6; i++) { await wait(1200); const t = await control.look(b).catch(() => null); if (t && /message sent|nachricht gesendet|has been sent/i.test(t.text)) return `Sent to ${to.join(', ')} with Gmail.`; if (t && t.spots.size > 5 && !BODY.some((x) => control.spot(t.spots, x))) return `Sent to ${to.join(', ')} with Gmail: the email window closed.`; }
   return 'Pressed send in Gmail, but the email window is still open. Use see to check what it says before telling the user it was sent. Do not send it again.';
 }
+// Reads the newest emails. It changes nothing, so it needs no question.
+const INBOX = `on run argv
+set n to (item 1 of argv) as integer
+set out to ""
+with timeout of 40 seconds
+tell application "Mail"
+set total to count of messages of inbox
+if total < n then set n to total
+repeat with i from 1 to n
+set m to message i of inbox
+set out to out & (date received of m as string) & " | " & (sender of m) & " | " & (subject of m) & linefeed
+end repeat
+end tell
+end timeout
+return out
+end run`;
+export async function inbox(control, a = {}) {
+  const c = control.settings?.() || {}, me = c.myEmail || '', known = readJson(file('mail.json'), {}), find = String(a.find || '').slice(0, 120), wait = (ms) => nap(control.pause ?? ms);
+  if (a.with !== 'gmail' && (c.mail === 'mail' || known.from === me)) { const t = await control.osa(INBOX, find ? '60' : '15').catch(() => ''), l = t.split('\n').filter((x) => x.trim() && (!find || plain(x).includes(plain(find)))); if (l.length) return `Newest emails in the Mail app:\n${l.slice(0, 15).join('\n')}`; }
+  const url = `https://mail.google.com/mail/?${/@gmail\.com$/i.test(me) ? `authuser=${encodeURIComponent(me)}` : ''}#${find ? `search/${encodeURIComponent(find)}` : 'inbox'}`, b = await control.browser();
+  await control.grab?.(); let seen = '';
+  try {
+    await control.newTab(b, url); await control.showTab?.(b);
+    for (let i = 0; i < 12; i++) {
+      await wait(1000); const page = await control.look(b).catch(() => null); if (!page) continue; seen = page.text;
+      if (/choose an account|konto ausw|sign in to continue|enter your password/i.test(seen)) throw new Error(`Gmail is asking to sign in. The user needs to sign in as ${me || 'themselves'} in ${b} once.`);
+      if (i > 2 && /\b(inbox|posteingang|compose|schreiben)\b/i.test(seen) && page.spots.size > 25) return `Gmail in ${b}, as it is on the screen now. Tell the user the senders and subjects that matter, and do not open emails unless asked:\n${seen.slice(0, 9000)}`;
+    }
+  } finally { control.drop?.(); }
+  throw new Error(`I could not read Gmail in ${b}. Another window may be in front of it. Tell the user, and do not try other ways. What I saw: ${seen.replace(/\s+/g, ' ').slice(0, 300)}`);
+}
 export { osa };
