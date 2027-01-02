@@ -79,7 +79,7 @@ export class Claude {
     if (want && email && email !== want && u.state !== 'signed-out') return { ...u, state: 'wrong-account', note: `Claude is signed in as ${email}, not ${want}. In Terminal, run "claude auth login --email ${want}".` }; return u;
   }
   // One chat stays open for a few minutes. Starting the program again for every sentence would cost a second or two each time.
-  keep(l) { if (this.live && this.live !== l) this.drop(this.live); this.live = l; clearTimeout(l.timer); l.timer = setTimeout(() => this.drop(l), 240000); l.timer.unref?.(); }
+  keep(l) { if (this.live && this.live !== l) this.drop(this.live); this.live = l; clearTimeout(l.timer); l.timer = setTimeout(() => this.drop(l), this.tight ? 45000 : 240000); l.timer.unref?.(); }
   drop(l) { clearTimeout(l.timer); if (this.live === l) this.live = null; l.s.close(); }
   close() { if (this.live) this.drop(this.live); }
   sign({ system, effort, tools, cwd }) { return JSON.stringify([system, effort, tools?.url || '', cwd]); }
