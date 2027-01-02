@@ -166,3 +166,11 @@ test('words that only sound a little like the wake phrase are not a call', () =>
   for (const t of ['Hey Mohit.', 'He moved it.', 'Hey, mohet.', 'Hey more hit.', 'Emohit.']) assert.ok(callDistance(t) <= 2.5, `${t} ${callDistance(t)}`);
   for (const t of ['', 'Yeah.', 'No, yeah.', 'And how', 'I love you.', 'They were good.', 'One more time.', 'People should not', 'Thanks for having me.', 'an announcement']) assert.ok(callDistance(t) > 2.5, `${t} ${callDistance(t)}`);
 });
+
+test('talk with somebody else, on the phone for example, is not sent', async () => {
+  const r = rig(); let redo = 0; r.v.on.redo = () => { redo++; return true; }; const add = async (t, who = 1) => { r.v.near(); r.v.hear(t, true, false, -0.1, false, who); await wait(35); };
+  await r.v.start({ handsFree: true }); r.v.wakeNow(); await add('do you speak English'); assert.equal(r.got('submit').length, 1); await add('a little bit', -1); await add('okay perfect I want a new contract'); assert.equal(r.got('submit').length, 2); await add('which number', -1); await add('which provider', -1); await add('the one I had before my vacation'); await add('and it is not active'); assert.equal(r.got('submit').length, 2); assert.equal(redo, 1); r.v.end();
+});
+test('what you say after the answer is there is a request of its own', async () => {
+  const r = rig(); r.v.on.redo = () => 'new'; await r.v.start({ handsFree: true }); r.v.wakeNow(); r.v.near(); r.v.hear("what's the weather in Berlin", true, false, -0.1); await wait(35); r.v.near(); r.v.hear('find my rental contract and send it to me', true, false, -0.1); await wait(35); assert.deepEqual(r.got('submit'), ["what's the weather in Berlin", 'find my rental contract and send it to me']); r.v.end();
+});
