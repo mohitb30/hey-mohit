@@ -52,6 +52,12 @@ const ahead = () => { for (const text of ['On it.', 'Done.']) engine({ t: 'say',
 const key = (t) => `${cfg.speaker}|${cfg.speed}|${t}`;
 function make(text) { const k = key(text); if (!made.has(k)) { const id = ++count; let done; const p = new Promise((r) => { done = r; }); made.set(k, { id, p, done }); engine({ t: 'say', id, text, speaker: cfg.speaker, speed: cfg.speed }); } return made.get(k); }
 let late = false; // The last sound came too late, so the next one gets less time.
+// On a Mac that is short of memory its own voice would take minutes and keep it from hearing "stop". After two sounds
+// that came too late, macOS says everything for a while, each sentence made ahead, and long answers are kept short.
+let lates = 0, calmTill = 0; const calm = () => Date.now() < calmTill;
+function tooLate(yes) { lates = yes ? lates + 1 : 0; if (lates < 2 || calm()) return; calmTill = Date.now() + 300000; lates = 1; const ids = [...made.values()].map((m) => m.id); for (const m of made.values()) m.done({ late: true }); made.clear(); if (ids.length) engine({ t: 'drop', ids }); app.send('took', 'this Mac is slow right now, so macOS speaks for five minutes'); }
+const readied = new Map(); let lineUp = Promise.resolve();
+function presay(text) { if (!readied.has(text)) { const p = lineUp.then(() => readied.has(text) ? new Promise((ok) => { const id = ++said, t = setTimeout(() => { spokenBy.delete(id); ok(null); }, 15000); spokenBy.set(id, (a) => { clearTimeout(t); spokenBy.delete(id); ok(a?.pcm?.length ? a : null); }); app.send('aloud', { id, text }); }) : null); lineUp = p.catch(() => {}); readied.set(text, p); } return readied.get(text); }
 function macVoice(u, why) {
   app.send('took', `Mac voice used: ${why}`); const ss = window.speechSynthesis; if (!ss || /mac/i.test(navigator.platform)) return aloud(u); // On a Mac the browser's voice often does not start, and macOS itself is reliable.
   const m = new SpeechSynthesisUtterance(u.text), all = ss.getVoices().filter((v) => /^en/i.test(v.lang) && v.localService); m.voice = all.find((v) => /premium|enhanced/i.test(v.name) && /en-US/i.test(v.lang)) || all.find((v) => /^(samantha|ava|allison)/i.test(v.name)) || null; m.lang = m.voice?.lang || 'en-US'; m.volume = silent ? 0 : 1;
@@ -68,16 +74,17 @@ let said = 0; const spokenBy = new Map(); function aloud(u) {
   spokenBy.set(id, (a) => { clearTimeout(t); spokenBy.delete(id); if (playing !== wait) return; if (!a?.pcm?.length) { u.onstart?.(); timed(); setTimeout(() => { if (playing === wait) { playing = null; u.onend?.(); } }, 1200 + u.text.length * 55); return; } play(u, a); });
 }
 const synth = {
-  getVoices: () => [], prefetch: make,
+  getVoices: () => [], prefetch: (t) => { if (calm()) presay(t); else make(t); },
   async speak(u) {
     // You can read the answer at once. If the sound is not ready in time, or fails, the Mac's own voice says it.
     if ($('#permit').hidden) { up(); show(undefined, u.text); }
-    const k = key(u.text), a = await Promise.race([make(u.text).p, new Promise((r) => setTimeout(() => r({ late: true }), late ? 900 : 3000))]); made.delete(k); if (voice.now === u) late = !!a.late; if (voice.now !== u) return; if (!a.pcm) return macVoice(u, a.late ? 'the voice was not ready in time' : a.error || 'the voice gave no sound');
+    if (calm()) { const p = presay(u.text), a = await p; readied.delete(u.text); if (voice.now !== u) return; return a ? play(u, a, true) : aloud(u); }
+    const k = key(u.text), a = await Promise.race([make(u.text).p, new Promise((r) => setTimeout(() => r({ late: true }), late ? 900 : 3000))]); made.delete(k); if (voice.now === u) { late = !!a.late; tooLate(late); } if (voice.now !== u) return; if (!a.pcm) return macVoice(u, a.late ? 'the voice was not ready in time' : a.error || 'the voice gave no sound');
     // You have just started to talk again: it waits a moment to see whether you are still finishing your request.
     for (let i = 0; i < 12 && voice.state === 'thinking' && voice.began > (voice.sent?.at || 0) - 300 && Date.now() - voice.began < 1100; i++) await new Promise((r) => setTimeout(r, 100)); if (voice.now !== u) return;
     play(u, a, true);
   },
-  cancel() { const s = playing; playing = null; try { s?.stop(); } catch {} const ids = [...made.values()].map((m) => m.id); made.clear(); if (ids.length) engine({ t: 'drop', ids }); },
+  cancel() { const s = playing; playing = null; try { s?.stop(); } catch {} const ids = [...made.values()].map((m) => m.id); made.clear(); readied.clear(); if (ids.length) engine({ t: 'drop', ids }); },
 };
 function play(u, a, again = false) {
     const ctx = speaker(), b = ctx.createBuffer(1, a.pcm.length, a.rate); b.copyToChannel(a.pcm, 0); const s = ctx.createBufferSource(); s.buffer = b; s.connect(volume); playing = s; s.onended = () => { if (playing === s) { playing = null; u.onend?.(); } }; s.start(); u.onstart?.(); timed(); const at = ctx.currentTime;
@@ -100,7 +107,10 @@ let hideAt = 0, stay = false, quietTill = 0, gone = false; // gone: you sent it 
 // Three looks: hidden, the full orb, or only the small list of running tasks.
 function mini() { const on = tasks.some((t) => !t.quiet || t.needs) && !gone; body.classList.toggle('mini', on); return on; }
 function up() { gone = false; clearTimeout(hideAt); body.classList.remove('mini'); app.send('show'); orb.run(); requestAnimationFrame(() => body.classList.add('up')); }
-function away(ms = 0) { clearTimeout(hideAt); hideAt = setTimeout(() => { if (stay || !['asleep', 'off'].includes(voice.state)) return; const small = mini(); if (small) { orb.stop(); $('#extra').hidden = true; show('', ''); app.send('show'); body.classList.add('up'); return; } body.classList.remove('up'); hideAt = setTimeout(() => { orb.stop(); app.send('hide'); $('#extra').hidden = true; show('', ''); }, 420); }, ms); }
+// Something is still to be said, also while its sound is being made.
+const saidAll = () => !voice.now && !voice.queue.length && !voice.answering;
+let saidNow = false; function tellSay() { const on = !saidAll() || !!results.length || !!asks.length; if (on !== saidNow) app.send('talking', saidNow = on); }
+function away(ms = 0) { clearTimeout(hideAt); hideAt = setTimeout(() => { if (stay || (!gone && !saidAll()) || !['asleep', 'off'].includes(voice.state)) return; const small = mini(); if (small) { orb.stop(); $('#extra').hidden = true; show('', ''); app.send('show'); body.classList.add('up'); return; } body.classList.remove('up'); hideAt = setTimeout(() => { orb.stop(); app.send('hide'); $('#extra').hidden = true; show('', ''); }, 420); }, ms); }
 // A new sentence fades in. Words that are added while you talk do not, so the text stays calm.
 function put(el, t) { const was = el.textContent; if (was === t) return; el.textContent = t; if (t && !t.startsWith(was.slice(0, 6) || '\n')) { el.classList.remove('new'); void el.offsetWidth; el.classList.add('new'); } }
 function show(heard, said) { if (heard !== undefined) put($('#heard'), heard); if (said !== undefined) put($('#said'), said); $('#card').hidden = !($('#heard').textContent || $('#said').textContent || !$('#permit').hidden || !$('#pick').hidden || !$('#train').hidden); }
@@ -126,7 +136,7 @@ const voice = new Voice({
     redo: () => { const j = latest; if (j?.full && front === j) { front = null; return 'new'; } if (!j || j.worked || (front && front !== j)) return false; if (jobs.has(j)) stop(j); front = null; return true; }, woke: () => post('/api/warm'), held: () => { if (telling) results.unshift(telling); telling = null; }, busy: () => jobs.size > 0,
     // Stop: the request in front. Next: you went on to something else, so an answer nobody is listening to ends, but work goes on.
     stop: () => { if (front) stop(front); front = null; }, next: () => { const j = front; front = null; if (j && !j.worked) stop(j); },
-    idle: () => { if (mic) mic.parts = []; }, gone: () => { gone = true; quietTill = Date.now() + 30000; stay = false; telling = null; if (saying && asks[0] === saying) { clearTimeout(saying.t); tucked = saying; } $('#pick').hidden = $('#permit').hidden = true; show('', ''); app.send('card', false); away(0); }, answer: (t) => reply(t), quit: () => { const q = asks[0]; if (q) stop(q.job); }, deny: () => answerPermit(false, true), allow: () => answerPermit(true, true), unsure: () => { $('#phint').textContent = 'I am not sure that was you. Say \u201cYes, approve it\u201d or click.'; }, error: problem,
+    idle: () => { if (mic) mic.parts = []; }, gone: () => { gone = true; quietTill = Date.now() + 600000; stay = false; telling = null; if (saying && asks[0] === saying) { clearTimeout(saying.t); tucked = saying; } $('#pick').hidden = $('#permit').hidden = true; show('', ''); app.send('card', false); away(0); }, answer: (t) => reply(t), quit: () => { const q = asks[0]; if (q) stop(q.job); }, deny: () => answerPermit(false, true), allow: () => answerPermit(true, true), unsure: () => { $('#phint').textContent = 'I am not sure that was you. Say \u201cYes, approve it\u201d or click.'; }, error: problem,
   },
 });
 const stop = (j) => { j.stopped = true; if (j.id) post('/api/stop', { chat: j.id }); };
@@ -162,10 +172,10 @@ async function ask(text, { back: quiet = false, unsure = false } = {}) {
   clearTimeout(j.wait); for (const q of [...asks]) if (q.job === j) settled(q.id); jobs.delete(j); lastUse = Date.now(); if (j.stopped || final?.stopped || (j.declined && /^Okay, I left it/.test(final?.text))) { if (front === j) front = null; return pump(); } // You know that already.
   const long = /```|^\s*\|/m.test(j.full) || j.full.length > 700;
   if (front === j) { front = null; if (long) { stay = false; $('#extra').hidden = false; } if (final?.error) voice.back = voice.handsFree ? 'asleep' : null; voice.finish(final?.error ? final.error : 'Done.'); }
-  else { results.push({ text: j.text, say: final?.error ? `${topic(j.text)} did not work: ${final.error}` : final?.text || 'Done.', long, late: asked > j.n || results.length > 0 || Date.now() - j.at > 60000 }); pump(); }
+  else { app.send('talking', saidNow = true); results.push({ text: j.text, say: final?.error ? `${topic(j.text)} did not work: ${final.error}` : final?.text || 'Done.', long, late: asked > j.n || results.length > 0 || Date.now() - j.at > 60000 }); pump(); }
 }
 // A long result is read out only in part.
-const brief = (t) => { if (t.length < 600) return t; const p = t.replace(/```[^]*?```/g, '').slice(0, 420), i = Math.max(p.lastIndexOf('. '), p.lastIndexOf('! '), p.lastIndexOf('? '), p.lastIndexOf('\n')); return `${p.slice(0, i > 120 ? i + 1 : 420)} The rest is in the chat.`; };
+const brief = (t) => { if (t.length < (calm() ? 260 : 600)) return t; const p = t.replace(/```[^]*?```/g, '').slice(0, calm() ? 220 : 420), i = Math.max(p.lastIndexOf('. '), p.lastIndexOf('! '), p.lastIndexOf('? '), p.lastIndexOf('\n')); return `${p.slice(0, i > (calm() ? 40 : 120) ? i + 1 : 420)} The rest is in the chat.`; };
 const topic = (t) => { const big = (x) => x.replace(/^./, (c) => c.toUpperCase()), w = t.replace(/[?.!]+$/, '').split(/\s+/); return big(w.slice(0, 7).join(' ')); };
 // The request in front goes to the background.
 function back(j) { clearTimeout(j.wait); if (front !== j) return; front = null; voice.detach('On it.'); }
@@ -177,9 +187,9 @@ function pump() {
   if (asks.length && asks[0] !== saying) { const q = saying = asks[0]; tucked = null; stay = true; up(); app.send('card', true); q.t = setTimeout(tuck, 60000); chime('wake');
     if (q.kind === 'question') { const box = $('#pick'), o = q.options || []; box.replaceChildren(...o.map((x) => { const b = document.createElement('button'); b.textContent = x; b.onclick = () => reply(x); return b; })); box.hidden = !o.length; show('', q.text); voice.askUser(o.length ? `${q.text} ${o.join(', ')}?` : q.text); }
     else { $('#ptitle').textContent = q.title; $('#pdetail').textContent = q.detail; $('#phint').textContent = ''; $('#permit').hidden = false; show('', ''); voice.askUser(q.voice ? `${q.title} Say approve or deny.` : `${q.title} Please click to allow it.`, { permit: true, voice: !!q.voice }); } return; }
-  const r = results[0]; if (!r || asks.length) return; if (voice.state === 'listening' && voice.viaWake) return; telling = results.shift(); up(); chime('done'); if (r.long) $('#extra').hidden = false; voice.announce(brief(r.late && r.text ? `${topic(r.text)}: ${r.say}` : r.say), !!r.text);
+  const r = results[0]; if (!r || asks.length) return; if (voice.state === 'listening' && voice.viaWake) return; telling = results.shift(); up(); chime('done'); if (r.long) $('#extra').hidden = false; voice.announce(brief(r.late && r.text ? `${topic(r.text)}: ${r.say}` : r.say), !!r.text); tellSay();
 }
-setInterval(pump, 700);
+setInterval(pump, 700); setInterval(tellSay, 300);
 function settled(id) { const i = asks.findIndex((q) => q.id === id); if (i < 0) return; const [q] = asks.splice(i, 1); drawTasks(tasks.map(t => t.id === q.job.id ? { ...t, needs: '', quiet: true } : t)); if (saying !== q) return; clearTimeout(q.t); saying = tucked = null; stay = false; $('#yes').disabled = $('#no').disabled = false; app.send('card', false); $('#pick').hidden = $('#permit').hidden = true; show('', ''); voice.asked(); if (['asleep', 'off'].includes(voice.state)) away(300); setTimeout(pump, 200); }
 function reply(t) { const q = asks[0]; if (q?.kind === 'question') post('/api/answer', { id: q.id, text: t }); }
 // A question nobody answers does not stay in the way: only the small list stays, and a click there brings it back.

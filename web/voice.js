@@ -26,6 +26,12 @@ export function callDistance(text) {
   }
   return top;
 }
+// Two parts of one request. Words that are at the end of the first and again at the start of the second count once.
+export function joined(a, b) {
+  const x = a.trim().split(/\s+/), y = b.trim().split(/\s+/), same = (p, q) => p.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === q.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  for (let n = Math.min(x.length, y.length); n > 0; n--) { let i = 0; while (i < n && same(x[x.length - n + i], y[i])) i++; if (i === n) return [...x, ...y.slice(n)].join(' ').trim(); }
+  return `${a} ${b}`;
+}
 const GREET = new Set(['hey', 'hay', 'hi', 'hello', 'ok', 'okay', 'haye', 'aye', 'k', 'kay']);
 const GLUED = /^(hey|hay|hi|he|ok|okay|k|kay)(?=.{2})/;
 
@@ -271,7 +277,7 @@ export class Voice {
       // Saying the wake phrase again while it already listens is not a question.
       // Right after an answer the microphone may still hold the end of its own voice.
       if (!this.viaWake && this.ended && this.first - this.ended < 1500) { text = cutEcho(text, this.saying); if (!text || !ownWords(text, this.saying, 0)) { if (final) this.on.idle?.(); this.first = 0; return; } }
-      let t; const again = !this.viaWake && findWake(text, wake); t = asAsked(this.viaWake ? (this.clean ? text : afterWake(text, wake)) : again?.found && findWake(text.split(/\s+/).slice(0, 4).join(' '), wake).found ? again.rest : text); if (!t || NOISE.test(t) ||  (this.viaWake && !this.question && FILLER.test(t))) return; if (this.before) t = `${this.before} ${t}`;
+      let t; const again = !this.viaWake && findWake(text, wake); t = asAsked(this.viaWake ? (this.clean ? text : afterWake(text, wake)) : again?.found && findWake(text.split(/\s+/).slice(0, 4).join(' '), wake).found ? again.rest : text); if (!t || NOISE.test(t) ||  (this.viaWake && !this.question && FILLER.test(t))) return; if (this.before) t = joined(this.before, t);
       this.on.heard?.(t); clearTimeout(this.timer);
       this.timer = setTimeout(() => this.commit(t, conf, final), HANGING.test(bare(t)) && !(this.question && CLOSE.test(bare(t))) ? this.t.hanging : final ? (this.t.sure && (SURE.test(bare(t)) || isGone(t) || (this.asking && this.question?.permit)) ? this.t.sure : this.t.settled) : this.Rec?.whole && !this.viaWake && !this.talked && !this.question ? 6000 : this.t.silence);
       return;
@@ -351,9 +357,9 @@ export class Voice {
     const u = new this.Utterance(text), v = pickVoice(this.synth.getVoices(), l, name); u.lang = v?.lang || l; if (v) u.voice = v; u.rate = speed; this.now = u; this.spoke = true;
     clearTimeout(this.timer); this.said = `${this.said} ${text}`.slice(-600); this.saying = `${this.last || ''} ${text}`.trim(); this.last = text;
     const over = () => { clearTimeout(u.guard); if (this.now !== u) return; this.now = null; this.ended = Date.now(); if (this.queue.length) this.next(); else this.quiet(); };
-    u.onstart = () => { if (this.now === u) { this.set('speaking'); this.on.saying?.(text); } };
+    u.onstart = () => { if (this.now === u) { clearTimeout(u.guard); u.guard = setTimeout(over, 6000 + text.length * 140); this.set('speaking'); this.on.saying?.(text); } };
     u.onboundary = () => { if (this.now === u) this.on.mouth?.(); }; u.onend = over; u.onerror = over;
-    u.guard = setTimeout(over, 6000 + text.length * 140); // Some browsers forget to report the end.
+    u.guard = setTimeout(over, 45000); // Making the sound can take a while on a busy Mac. Some browsers forget to report the end.
     this.synth.speak(u);
   }
   quiet() {
