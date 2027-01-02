@@ -250,16 +250,21 @@ export class Voice {
   wakeNow() {
     if (this.state === 'listening' && this.viaWake) { this.before = ''; this.clean = true; return; } if (!['asleep', 'thinking', 'listening'].includes(this.state) ) return;
     if (this.state === 'thinking') { const was = this.answering; this.hush(); this.reset(); if (was) (this.on.next || this.on.stop)?.(); }
-    this.on.chime?.('wake'); this.on.woke?.(); this.listen({ viaWake: true }); this.clean = true;
+    this.fresh(); this.on.chime?.('wake'); this.on.woke?.(); this.listen({ viaWake: true }); this.clean = true;
   }
+  // A new call. others: how often somebody else has talked since then. joins: how often you added to a request.
+  fresh() { this.others = this.joins = 0; }
   hear(text, final, primed = false, conf, alone = false, who = undefined, end = false) {
     if (!text) return; const { wake } = this.settings();
     if (this.state === 'asleep') {
       if (who < 0) return; const w = findWake(text, wake, primed); if (!w.found) { if (final && text.length > 200) this.flush(); return; }
-      this.on.chime?.('wake'); this.on.woke?.(); this.listen({ viaWake: true }); if (!w.rest) return;
+      this.fresh(); this.on.chime?.('wake'); this.on.woke?.(); this.listen({ viaWake: true }); if (!w.rest) return;
     }
     // Another voice than the one that called it: a video, or somebody else in the room.
-    const other = who !== undefined && who < 0.35;
+    const other = who !== undefined && who < 0.35; if (other && final) this.others = (this.others || 0) + 1;
+    // You and others take turns: you are talking to them, on the phone for example. Then only the wake phrase counts.
+    const busy = !this.question && this.others >= 3;
+    if (busy && this.state === 'listening' && !this.viaWake) { this.on.idle?.(); this.on.heard?.(''); return this.sleep(true); }
     if (other && this.state === 'listening' && (!this.viaWake || who < 0)) { if (!final) return; if (this.asking && this.question?.permit && YES.test(bare(text))) this.on.unsure?.(); if (this.viaWake && !this.asking) { this.on.idle?.(); this.on.heard?.(''); return this.sleep(true); } this.on.other?.(who); this.on.idle?.(); this.on.heard?.(''); this.first = 0; this.hearing = this.talked = false; clearTimeout(this.timer); this.timer = setTimeout(() => this.sleep(true), this.asking ? 8000 : this.t.other || 3000); return; }
     if (this.state === 'listening') {
       this.near(); this.first ||= Date.now();
@@ -280,7 +285,8 @@ export class Voice {
       // The wake phrase starts the next request. The one before goes on by itself.
       if (findWake(text, wake).found) return this.over(text, final);
       // You only paused for a moment and go on: both parts are one request. It answers quickly, so this can happen.
-      const s = this.sent; if (s && !this.question && this.began > s.at - 300 && this.began < s.at + 1300 && !NOISE.test(text) && !FILLER.test(text) && this.on.redo?.()) { this.hush(); this.reset(); this.listen({ viaWake: true }); this.clean = true; this.before = s.t.replace(/[.?!,]+$/, ''); this.hear(text, final, false, conf); }
+      // Once the answer is there, it is a request of its own. And nobody pauses four times: then it is talk with somebody else.
+      const s = this.sent; if (s && !busy && !this.question && this.began > s.at - 300 && this.began < s.at + 1300 && !NOISE.test(text) && !FILLER.test(text) && (this.joins || 0) < 3) { const how = this.on.redo?.(); if (!how) return; this.hush(); this.reset(); this.listen({ viaWake: true }); this.clean = true; if (how !== 'new') { this.joins = (this.joins || 0) + 1; this.before = s.t.replace(/[.?!,]+$/, ''); } this.hear(text, final, false, conf); }
       return;
     }
     if (this.state === 'speaking') {
@@ -297,7 +303,7 @@ export class Voice {
     }
   }
   // You start something new while it is thinking or talking.
-  over(text, final) { const was = this.answering; this.hush(); this.asking = false; this.reset(); if (was) (this.on.next || this.on.stop)?.(); this.on.chime?.('wake'); this.on.woke?.(); this.listen({ viaWake: true }); this.hear(text, final); }
+  over(text, final) { const was = this.answering; this.hush(); this.asking = false; this.reset(); this.fresh(); if (was) (this.on.next || this.on.stop)?.(); this.on.chime?.('wake'); this.on.woke?.(); this.listen({ viaWake: true }); this.hear(text, final); }
   // The request in front goes on in the background.
   detach(say = '') { if (!this.answering) return; this.answering = false; this.cutter = new Sentences(); this.short = true; if (say && !this.spoke) this.speak(say); else if (!this.now && !this.queue.length) this.quiet(); }
 
