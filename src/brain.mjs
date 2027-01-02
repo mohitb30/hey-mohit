@@ -306,7 +306,7 @@ export class Brain {
         else delete chat.sessions[key];
         return finish(turn);
       } catch (e) {
-        book(e.partial, false); delete chat.sessions[key];
+        book(e.partial, false); delete chat.sessions[key]; if (signal.aborted) return finish({ text: e.partial?.text || '', via: name, tier, steps, stopped: true });
         if (e instanceof LimitError) {
           const snap = { ...(this.snaps[name] || { windows: [] }), at: Date.now(), state: 'limited', note: `${label(name)} has reached its plan limit.`, limitedUntil: e.resetsAt || Date.now() + 900000 };
           tried[name] = snap; this.keep(name, snap);
