@@ -80,7 +80,7 @@ control.clip = {
 const selfCheck = async () => { pace.check = true; slow(); let r; const c = Object.assign(control.fork('check'), { urgent: true }); try { r = await check(c, { access, screen: canSee }); } finally { pace.check = false; slow(); } log('check', r.map((x) => `${x.ok ? 'ok' : 'FAILED'} ${x.name}${x.note ? ` (${x.note})` : ''}`).join(' | ')); return r; };
 const self = new Repair({ hands, need, check: selfCheck, restart: () => { app.relaunch(); app.quit(); }, speech: () => { if (!status || !/speech/i.test(status)) return false; speech?.kill(); return true; } });
 // Reading your files waits while you talk, while a task runs and during the test.
-const pace = { talk: false, tasks: 0, check: false }; const slow = () => shelf.slow({ held: pace.talk || pace.tasks > 0 || pace.check, battery: powerMonitor.isOnBatteryPower(), idle: powerMonitor.getSystemIdleTime() > 90 });
+const pace = { talk: false, tasks: 0, check: false, say: false, last: 0, tight: false }; const slow = () => shelf.slow({ held: pace.talk || pace.tasks > 0 || pace.check || pace.tight, battery: powerMonitor.isOnBatteryPower(), idle: powerMonitor.getSystemIdleTime() > 90 });
 // The Mac stays awake only while a task runs.
 let block = null; const awake = (on) => { if (on && block === null) block = powerSaveBlocker.start('prevent-app-suspension'); else if (!on && block !== null) { powerSaveBlocker.stop(block); block = null; } };
 let busy = false, holding = false; const escape = () => { const on = (busy || card) && !holding; if (on === globalShortcut.isRegistered('Escape')) return; if (on) globalShortcut.register('Escape', () => tell('stop')); else globalShortcut.unregister('Escape'); };
@@ -99,6 +99,8 @@ async function begin() {
   web = createServer(options);
   try { ({ url } = await web.start()); } catch (e) { if (e.code !== 'EADDRINUSE') throw e; web.brain.shutdown(); web = createServer({ ...options, port: 0 }); ({ url } = await web.start()); }
   const origin = new URL(url).origin; sayVoice();
+  // When the Mac runs short of memory, nothing is kept open ahead of time and reading your files waits.
+  if (mac) { const look = () => execFile('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], (e, out) => { if (e) return; const t = Number(out) >= 2; if (t !== pace.tight) { pace.tight = t; log('memory', t ? 'short, saving where I can' : 'fine again'); } web.brain.tight = web.brain.claude.tight = t; slow(); }); look(); setInterval(look, 30000).unref(); }
   // Only our own page may use the microphone, and no page may open other sites in the app.
   session.defaultSession.setPermissionRequestHandler((wc, what, done, d) => done((what === 'media' || (what === 'display-capture' && owns(wc))) && new URL(d.requestingUrl || wc.getURL()).origin === origin));
   session.defaultSession.setPermissionCheckHandler((wc, what, from) => (what === 'media' || (what === 'display-capture' && owns(wc))) && from.replace(/\/$/, '') === origin);
@@ -110,7 +112,7 @@ async function begin() {
   listening = web.brain.config.voice.always;
   makeTray(); globalShortcut.register(SHORTCUT, () => tell('talk')); globalShortcut.register(DICTATE, () => tell('dictate'));
   if (mac && !TEST) { const ok = await systemPreferences.askForMediaAccess('microphone'); if (!ok) { status = 'Microphone is blocked'; drawTray(); openChat(); } }
-  startSpeech(); setTimeout(() => getQuick(), TEST ? 1000 : 20000).unref(); if (!TEST || process.env.JUGAAD_TRAIN) setTimeout(() => offerTraining(), TEST ? 6000 : 25000).unref(); makeOrb(); if (mac || TEST) shelf.keep(); self.log = log; self.watch((text) => { web.brain.broadcast({ type: 'alert', text }); drawTray(); }, () => !busy && !pace.talk && !pace.tasks && !pace.check && !meetings.on && !capture.on && !chat?.isFocused?.()); if (mac) setTimeout(() => control.apps.watch(control).catch((e) => log('apps', e.message)), 15000);
+  startSpeech(); setTimeout(() => getQuick(), TEST ? 1000 : 20000).unref(); if (!TEST || process.env.JUGAAD_TRAIN) setTimeout(() => offerTraining(), TEST ? 6000 : 25000).unref(); makeOrb(); if (mac || TEST) shelf.keep(); self.log = log; self.watch((text) => { web.brain.broadcast({ type: 'alert', text }); drawTray(); }, () => !busy && !pace.talk && !pace.say && Date.now() - pace.last > 20000 && !pace.tasks && !pace.check && !meetings.on && !capture.on && !chat?.isFocused?.()); if (mac) setTimeout(() => control.apps.watch(control).catch((e) => log('apps', e.message)), 15000);
   if (mac) setInterval(() => lookForCall().catch(() => {}), 10000).unref(); if (meetings.left().length) setTimeout(() => web.brain.broadcast({ type: 'alert', text: 'Mohit was closed during a meeting, but I still have the transcript. Say "finish the interrupted meeting notes".' }), 20000).unref();
   web.brain.refreshAll(0).then(() => { const c = web.brain.snaps.claude; if (c) log('claude', `${c.state}, signed in as ${c.email || 'unknown'}${c.org ? `, ${c.org}` : ''}`); }).catch(() => {});
   // The chat window shows which permissions are still missing.
@@ -187,6 +189,7 @@ ipcMain.on('orb', (e, name, value) => {
   else if (name === 'chat') openChat();
   else if (name === 'test-approval') tell('run', 'test approval');
   else if (name === 'tasks') { const n = Number(value) || 0; if ((n > 0) !== (pace.tasks > 0) || n !== pace.tasks) { pace.tasks = n; slow(); awake(n > 0 || meetings.on || capture.on); drawTray(); } }
+  else if (name === 'talking') { pace.say = !!value; pace.last = Date.now(); } // An answer is waiting to be said, or being said.
   else if (name === 'dictating') { pace.talk = !!value; slow(); }
   else if (name === 'type') { const c = Object.assign(control.fork('dictation'), { urgent: true }); c.grab().then(async () => c.typeIn(String(value).slice(0, 20000), await c.front())).catch((e) => { log('dictation', e.message); if (/Accessibility/.test(e.message)) need('accessibility'); tell('problem', `That could not be typed: ${e.message}`); }).finally(() => c.drop()); }
   else if (name === 'talk') tell('talk'); else if (name === 'say') tell('say', String(value).slice(0, 4000)); else if (name === 'try') tell('try', value);
@@ -207,7 +210,7 @@ ipcMain.on('orb', (e, name, value) => {
   else if (name === 'took') log('speed', String(value).slice(0, 200));
   else if (name === 'ears') log('microphone', String(value).slice(0, 200));
   else if (name === 'mic') { status = value ? 'Microphone is blocked' : status === 'Microphone is blocked' ? '' : status; drawTray(); }
-  else if (name === 'state') { busy = ['thinking', 'speaking'].includes(value?.v); pace.talk = !['asleep', 'off'].includes(value?.v); slow(); escape(); if (TEST) console.log('STATE', JSON.stringify(value)); }
+  else if (name === 'state') { busy = ['thinking', 'speaking'].includes(value?.v); pace.talk = !['asleep', 'off'].includes(value?.v); pace.last = Date.now(); slow(); escape(); if (TEST) console.log('STATE', JSON.stringify(value)); }
 });
 
 // Chat window
