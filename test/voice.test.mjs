@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { Voice, Sentences, findWake, callDistance, afterWake, isBye, pickVoice, setOwn, heardAs, isGone, cutEcho, ownWords } from '../web/voice.js';
+import { Voice, Sentences, findWake, callDistance, joined, afterWake, isBye, pickVoice, setOwn, heardAs, isGone, cutEcho, ownWords } from '../web/voice.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('hears the wake word however it is written', () => {
@@ -173,4 +173,8 @@ test('talk with somebody else, on the phone for example, is not sent', async () 
 });
 test('what you say after the answer is there is a request of its own', async () => {
   const r = rig(); r.v.on.redo = () => 'new'; await r.v.start({ handsFree: true }); r.v.wakeNow(); r.v.near(); r.v.hear("what's the weather in Berlin", true, false, -0.1); await wait(35); r.v.near(); r.v.hear('find my rental contract and send it to me', true, false, -0.1); await wait(35); assert.deepEqual(r.got('submit'), ["what's the weather in Berlin", 'find my rental contract and send it to me']); r.v.end();
+});
+
+test('words that were sent already are not said twice', () => {
+  assert.equal(joined('Ask the job tab to start applying for more', 'Job tab to start applying for more. Jobs'), 'Ask the job tab to start applying for more Jobs'); assert.equal(joined('Ask the automated', 'Ask the automated job tab to go on.'), 'Ask the automated job tab to go on.'); assert.equal(joined('Research solar', 'and send it to me'), 'Research solar and send it to me');
 });

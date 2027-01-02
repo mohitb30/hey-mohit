@@ -26,3 +26,7 @@ test('installs a waiting update by itself, but only when nothing is running', as
   await new Promise((ok) => setTimeout(ok, 700)); assert.ok(r.waiting()); free = true; for (let i = 0; i < 200 && r.waiting(); i++) await new Promise((ok) => setTimeout(ok, 100)); assert.equal(r.waiting(), null); assert.equal(restarts, n + 1);
   edit(src, 'src/router.mjs', '// auto one', 'export const oops = ;'); for (let i = 0; i < 100 && !r.failed; i++) await new Promise((ok) => setTimeout(ok, 100)); assert.ok(r.failed); assert.ok(!has('src/router.mjs', 'oops')); assert.match(said.at(-1), /did not install/); edit(src, 'src/router.mjs', 'export const oops = ;', '// auto one');
 });
+test('an update waits until the answer has been said', async () => {
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-')), r = new Repair({}), order = []; r.step = 5; r.log = () => {}; let free = true; r.waiting = () => ({ dir: root, print: codePrint(root) }); Object.defineProperty(r, 'source', { get: () => src }); r.needsInstaller = () => false; r.tryOut = async () => { free = false; setTimeout(() => { order.push('said'); free = true; }, 120); }; r.swap = () => order.push('swap'); r.stamp = () => {}; r.restart = () => order.push('restart');
+  r.watch(() => {}, () => free, { first: 5, every: 20 }); for (let i = 0; i < 300 && order.length < 3; i++) await new Promise((ok) => setTimeout(ok, 20)); assert.deepEqual(order.slice(0, 3), ['said', 'swap', 'restart']); r.waiting = () => null;
+});
