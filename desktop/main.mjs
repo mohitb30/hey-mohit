@@ -34,7 +34,7 @@ if (!app.requestSingleInstanceLock()) app.quit(); else {
   app.on('second-instance', () => openChat());
   app.on('activate', () => openChat());
   app.on('window-all-closed', () => {});
-  app.on('before-quit', () => { quitting = true; speech?.kill(); hands.stop(); shelf.stop(); quiet.stop(); meetings.ears.close(); capture.film.close(); web?.stop(); });
+  app.on('before-quit', () => { quitting = true; log('closed'); speech?.kill(); hands.stop(); shelf.stop(); quiet.stop(); meetings.ears.close(); capture.film.close(); web?.stop(); });
   app.whenReady().then(begin).catch((e) => log('error', e.stack));
 }
 
@@ -157,7 +157,7 @@ function startSpeech() {
     if (m.t === 'me') writeJson(file('voice-id.json'), m.me);
     if (m.t === 'missed') log('not the wake phrase', m.text, m.score === undefined ? '' : m.score.toFixed(2));
     if (m.t === 'pulse') log('heard', `${m.n} sounds, loudest ${m.loud.toFixed(3)}${m.best === undefined ? '' : `, closest to the wake phrase ${m.best.toFixed(2)}`}`);
-    if (m.t === 'woke') log('woke', `${m.score.toFixed(2)}${m.voice === undefined ? '' : `, your voice ${m.voice.toFixed(2)}`}`); if (m.t === 'note') { log('speech', m.text); if (mac && /slow|no sound/.test(m.text)) execFile('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level', 'vm.swapusage'], (e, out) => { if (!e) log('memory', `pressure ${String(out).trim().replace(/\s+/g, ' ')}`); }); if (/^voice failed: no sound/.test(m.text) && Date.now() - unstuck > 600000) { unstuck = Date.now(); log('speech', 'restarting it, because the voice is stuck'); speech?.kill(); } }
+    if (m.t === 'woke') log('woke', `${m.score.toFixed(2)}${m.voice === undefined ? '' : `, your voice ${m.voice.toFixed(2)}`}${m.as ? `, heard as ${m.as}` : ''}`); if (m.t === 'note') { log('speech', m.text); if (mac && /slow|no sound/.test(m.text)) execFile('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level', 'vm.swapusage'], (e, out) => { if (!e) log('memory', `pressure ${String(out).trim().replace(/\s+/g, ' ')}`); }); if (/^voice failed: no sound/.test(m.text) && Date.now() - unstuck > 600000) { unstuck = Date.now(); log('speech', 'restarting it, because the voice is stuck'); speech?.kill(); } }
     if (m.t === 'stranger') log('ignored another voice', `${m.score.toFixed(2)}${m.line ? `, needs ${m.line}` : ''}${m.secs ? `, ${m.secs.toFixed(1)} s` : ''}${m.what === 'call' ? ', wake phrase' : ''}`);
   });
   speech.on('exit', (code) => { if (quitting) return; log('speech stopped', code); crashes = [...crashes.filter((t) => Date.now() - t < 300000), Date.now()];
