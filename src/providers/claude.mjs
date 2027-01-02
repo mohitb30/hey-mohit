@@ -91,7 +91,8 @@ export class Claude {
     if (tools) { box = fs.mkdtempSync(path.join(os.tmpdir(), 'mohit-mcp-')); const f = path.join(box, 'mac.json'); fs.writeFileSync(f, JSON.stringify({ mcpServers: { mac: { type: 'http', url: tools.url, headers: { Authorization: `Bearer ${tools.key}` } } } }), { mode: 0o600 }); args.push('--mcp-config', f); }
     const s = this.open(args, cwd), l = { s, session: id, model, sign: this.sign(o) };
     s.done.then(() => { if (this.live === l) { clearTimeout(l.timer); this.live = null; } });
-    try { await s.ask({ subtype: 'initialize' }); if (tools) await this.reached(s); } catch (e) { s.close(); throw new Error(/Mac tools/.test(e.message) ? e.message : s.stderr().trim().split('\n').pop() || e.message); } finally { if (box) fs.rmSync(box, { recursive: true, force: true }); }
+    const off = () => { s.close(); s.p.kill('SIGTERM'); }; if (o.signal?.aborted) off(); else o.signal?.addEventListener('abort', off, { once: true }); // You went on talking: this start is not needed any more.
+    try { await s.ask({ subtype: 'initialize' }, 35000); if (tools) await this.reached(s); } catch (e) { s.close(); throw new Error(/Mac tools/.test(e.message) ? e.message : s.stderr().trim().split('\n').pop() || e.message); } finally { o.signal?.removeEventListener('abort', off); if (box) fs.rmSync(box, { recursive: true, force: true }); }
     return l;
   }
   // The first answer must not start before the Mac tools are there. A company can also forbid them; then the other plan takes over.
@@ -114,7 +115,7 @@ export class Claude {
     }
     let open = null;
     if (mode !== 'task') {
-      const o = { system, model, effort, session, tools, cwd }; open = this.live;
+      const o = { system, model, effort, session, tools, cwd, signal }; open = this.live;
       if (open && open.session === session && open.sign === this.sign(o)) { this.live = null; clearTimeout(open.timer); } else open = null; // Another request leaves the open chat alone.
       if (open && open.model !== model) await open.s.ask({ subtype: 'set_model', model }).then(() => { open.model = model; }, () => { open.s.close(); open = null; });
       open ||= await this.chat(o); this.empty.delete(open.session);
